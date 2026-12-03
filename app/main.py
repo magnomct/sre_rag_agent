@@ -966,6 +966,9 @@ async def simulate_argocd_deploy(
     body: Optional[ArgoCDSimulateDeployRequest] = Body(default=None),
 ):
     """Emit a realistic bad-deploy event for War Room correlation labs."""
-    payload = argocd_store.build_simulated_deploy(body)
-    event = await argocd_store.record_event(payload)
+    try:
+        payload = argocd_store.build_simulated_deploy(body)
+        event = await argocd_store.record_event(payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors()))
     return {"status": "simulated", **event}

@@ -422,3 +422,38 @@ def test_deployment_change_record_schema_and_migration_0003():
     spec.loader.exec_module(mod)
     assert mod.revision == "0003_v4_1_argocd_changes"
     assert mod.down_revision == "0002_v4_1_change_and_vectors"
+
+
+def test_argocd_webhook_non_ascii_signature_returns_401_not_500(monkeypatch):
+    monkeypatch.setattr(settings, "argocd_webhook_secret", "super-secret-key")
+    payload = {"app_name": "sre-rag-api", "namespace": "sre-rag", "revision": "a1b2c3d"}
+
+    # Unit check with arbitrary Unicode
+    assert argocd_store.verify_hmac_signature(b"{}", "sha256=caf\u00e9-\U0001f680") is False
+
+    # HTTP check with raw non-ASCII header bytes (Starlette decodes headers as latin-1)
+    resp = client.post(
+        "/api/v1/webhooks/argocd",
+        json=payload,
+        headers=[(b"x-argocd-signature", b"sha256=caf\xe9")],
+    )
+    assert resp.status_code == 401
+
+
+def test_argocd_simulate_deploy_invalid_overrides_return_422_not_500():
+    for bad_payload in [
+        {"app_name": ""},
+        {"revision": "   "},
+        {"deployed_at": "not-a-timestamp"},
+        {"deployed_at": True},
+    ]:
+        resp = client.post("/api/v1/argocd/simulate-deploy", json=bad_payload)
+        assert resp.status_code == 422, f"Expected 422 for {bad_payload!r}, got {resp.status_code}"
+
+    # Valid timestamp override should succeed cleanly
+    ok_resp = client.post(
+        "/api/v1/argocd/simulate-deploy",
+        json={"deployed_at": "2026-12-03T10:00:00Z"},
+    )
+    assert ok_resp.status_code == 200
+    assert isinstance(ok_resp.json()["deployed_at"], float)

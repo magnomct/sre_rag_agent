@@ -255,7 +255,31 @@ class ArgoCDSimulateDeployRequest(BaseModel):
     health_status: Optional[str] = Field(default=None)
     changed_files: Optional[list[str]] = Field(default=None)
     diff_summary: Optional[str] = Field(default=None)
-    deployed_at: Optional[float | int | str | datetime] = Field(default=None)
+    deployed_at: Optional[float] = Field(default=None)
+
+    @field_validator("app_name", "revision", mode="after")
+    @classmethod
+    def _strip_optional_non_empty(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("must not be empty")
+        return stripped
+
+    @field_validator("changed_files", mode="before")
+    @classmethod
+    def _coerce_optional_files(cls, value: Any) -> Optional[list[str]]:
+        if value is None:
+            return None
+        return _coerce_changed_files(value)
+
+    @field_validator("deployed_at", mode="before")
+    @classmethod
+    def _coerce_optional_timestamp(cls, value: Any) -> Optional[float]:
+        if value is None:
+            return None
+        return normalize_deployed_at(value)
 
 
 class ArgoCDChangeStore:
@@ -295,7 +319,9 @@ class ArgoCDChangeStore:
             body_bytes,
             hashlib.sha256,
         ).hexdigest()
-        return hmac.compare_digest(f"sha256={expected_hex}", f"sha256={provided_hex}")
+        expected_bytes = f"sha256={expected_hex}".encode("ascii")
+        provided_bytes = f"sha256={provided_hex}".encode("utf-8", errors="replace")
+        return hmac.compare_digest(expected_bytes, provided_bytes)
 
     @staticmethod
     def _normalize_event(
