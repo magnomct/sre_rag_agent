@@ -3,8 +3,9 @@ SRE RAG Agent — Autonomous Agent Tools Module (v4.1)
 Provides sandboxed asynchronous tools for the SRE OODA Agent:
 1. query_prometheus: Active Golden Signals and PromQL inspection
 2. get_k8s_events: Kubernetes pod lifecycle and crash events
-3. search_knowledge / search_runbooks: Stratified 3-stage hybrid search in SRE runbooks & post-mortems
-4. execute_mitigation: Whitelisted corrective remediation actions with guardrails
+3. get_recent_deployments: Recent ArgoCD sync/deployment changes within correlation window
+4. search_knowledge / search_runbooks: Stratified 3-stage hybrid search in SRE runbooks & post-mortems
+5. execute_mitigation: Whitelisted corrective remediation actions with guardrails
 """
 
 import asyncio
@@ -14,6 +15,7 @@ import httpx
 import structlog
 from typing import Dict, Any, List, Optional
 from config import settings
+from integrations.argocd import argocd_store
 from rag.embeddings import generate_query_embedding
 from rag.indexer import sre_indexer, DocumentChunk
 from rag.vector_store import hybrid_vector_store
@@ -107,6 +109,37 @@ async def get_k8s_events(namespace: str = "default", pod_name: str = "") -> Dict
         "exit_code": 137 if "oom" in pod_name.lower() else 1,
         "events": events,
     }
+
+
+async def get_recent_deployments(
+    namespace: str = "default", app_name: str = "", window_minutes: int = 30
+) -> Dict[str, Any]:
+    """
+    Fetch recent ArgoCD deployment events for the target namespace within window_minutes.
+    """
+    try:
+        deployments = await argocd_store.list_recent(
+            namespace=namespace or None,
+            app_name=app_name or None,
+            window_minutes=window_minutes,
+        )
+        return {
+            "namespace": namespace,
+            "app_name": app_name,
+            "window_minutes": window_minutes,
+            "total_found": len(deployments),
+            "deployments": deployments,
+        }
+    except Exception as e:
+        logger.error("get_recent_deployments_tool_failed", error=str(e))
+        return {
+            "namespace": namespace,
+            "app_name": app_name,
+            "window_minutes": window_minutes,
+            "total_found": 0,
+            "deployments": [],
+            "error": str(e),
+        }
 
 
 _POSTMORTEM_SECTION_PRIORITIES = (
