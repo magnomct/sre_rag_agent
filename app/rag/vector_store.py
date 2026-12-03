@@ -6,6 +6,8 @@ and Cross-Encoder Semantic Re-ranking via FlashRank with resilient fallback.
 
 import json
 import math
+import threading
+import time
 import structlog
 from typing import List, Dict, Any, Optional
 from rank_bm25 import BM25Okapi
@@ -36,10 +38,23 @@ class HybridVectorStore:
         self._bm25_index: Optional[BM25Okapi] = None
         self._bm25_corpus_ids: List[str] = []
         self._bm25_chunk_map: Dict[str, DocumentChunk] = {}
+        self._bm25_lock = threading.Lock()
         self._ranker: Optional[Any] = None
+        self._pgvector_probe_ttl_seconds: float = 30.0
+        self._pgvector_checked_at: Optional[float] = None
+        self._pgvector_lock = threading.Lock()
         self._pgvector_available: Optional[bool] = None
         self._init_bm25()
         self._init_ranker()
+
+    @property
+    def _pgvector_available(self) -> Optional[bool]:
+        return self.__dict__.get("_pgvector_available_val")
+
+    @_pgvector_available.setter
+    def _pgvector_available(self, value: Optional[bool]) -> None:
+        self.__dict__["_pgvector_available_val"] = value
+        self._pgvector_checked_at = None if value is None else time.monotonic()
 
     def _init_bm25(self):
         """Tokenize document chunks from indexer with technical tokenizer to build BM25 corpus."""
@@ -63,14 +78,21 @@ class HybridVectorStore:
             logger.warning("bm25_initialization_failed", error=str(e))
 
     def _ensure_bm25(self):
-        """Lazily load sre_indexer and rebuild BM25 if chunks were not loaded at import time."""
-        if not sre_indexer.chunks:
-            sre_indexer.build_index()
+        """Thread-safely lazily load sre_indexer and rebuild BM25 if chunks changed or were not loaded."""
         if (
-            self._bm25_index is None
-            or len(self._bm25_corpus_ids) != len(sre_indexer.chunks)
-        ) and sre_indexer.chunks:
-            self._init_bm25()
+            self._bm25_index is not None
+            and sre_indexer.chunks
+            and len(self._bm25_corpus_ids) == len(sre_indexer.chunks)
+        ):
+            return
+        with self._bm25_lock:
+            if not sre_indexer.chunks:
+                sre_indexer.build_index()
+            if (
+                self._bm25_index is None
+                or len(self._bm25_corpus_ids) != len(sre_indexer.chunks)
+            ) and sre_indexer.chunks:
+                self._init_bm25()
 
     def _init_ranker(self):
         """Initialize FlashRank cross-encoder model for semantic re-ranking."""
@@ -95,34 +117,56 @@ class HybridVectorStore:
             connect_timeout=1,
         )
 
+    def _is_negative_probe_fresh(self) -> bool:
+        return (
+            self._pgvector_available is False
+            and self._pgvector_checked_at is not None
+            and (time.monotonic() - self._pgvector_checked_at) < self._pgvector_probe_ttl_seconds
+        )
+
     def _probe_pgvector(self) -> bool:
-        """Probe PostgreSQL for pgvector extension and document_chunks table."""
-        if self._pgvector_available is False:
-            return False
+        """
+        Probe PostgreSQL for pgvector extension, document_chunks table, and populated embeddings.
+        Caches negative results with a short TTL so workers recover without paying an unpooled
+        DB connection attempt and empty scan on every query.
+        """
         if self._pgvector_available is True:
             return True
-
-        try:
-            conn = self._connect_postgres()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-                    if cur.fetchone() is None:
-                        self._pgvector_available = False
-                        return False
-                    cur.execute(
-                        "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
-                        "WHERE table_name = 'document_chunks')"
-                    )
-                    has_table = bool(cur.fetchone()[0])
-                    self._pgvector_available = has_table
-                    return has_table
-            finally:
-                conn.close()
-        except Exception as exc:
-            logger.debug("pgvector_probe_offline_fallback", error=str(exc))
-            self._pgvector_available = False
+        if self._is_negative_probe_fresh():
             return False
+
+        with self._pgvector_lock:
+            if self._pgvector_available is True:
+                return True
+            if self._is_negative_probe_fresh():
+                return False
+
+            try:
+                conn = self._connect_postgres()
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+                        if cur.fetchone() is None:
+                            self._pgvector_available = False
+                            return False
+                        cur.execute("SELECT to_regclass('public.document_chunks')")
+                        reg_row = cur.fetchone()
+                        if not reg_row or reg_row[0] is None:
+                            self._pgvector_available = False
+                            return False
+                        cur.execute(
+                            "SELECT EXISTS (SELECT 1 FROM document_chunks "
+                            "WHERE embedding IS NOT NULL LIMIT 1)"
+                        )
+                        has_rows = bool(cur.fetchone()[0])
+                        self._pgvector_available = has_rows
+                        return has_rows
+                finally:
+                    conn.close()
+            except Exception as exc:
+                logger.debug("pgvector_probe_offline_fallback", error=str(exc))
+                self._pgvector_available = False
+                return False
 
     def _search_pgvector_sync(
         self, query_embedding: List[float], top_k: int = 20
@@ -235,14 +279,17 @@ class HybridVectorStore:
     def search_bm25(self, query: str, top_k: int = 20) -> List[Dict[str, Any]]:
         """Perform sparse lexical search using BM25 with technical tokenization."""
         self._ensure_bm25()
-        if not self._bm25_index or not self._bm25_corpus_ids:
+        bm25_index = self._bm25_index
+        corpus_ids = self._bm25_corpus_ids
+        chunk_map = self._bm25_chunk_map
+        if not bm25_index or not corpus_ids:
             return []
 
         tokens = tokenize_technical(query)
         if not tokens:
             return []
 
-        scores = self._bm25_index.get_scores(tokens)
+        scores = bm25_index.get_scores(tokens)
         scored_pairs = sorted(
             enumerate(scores), key=lambda x: x[1], reverse=True
         )[:top_k]
@@ -251,8 +298,8 @@ class HybridVectorStore:
         for idx, score in scored_pairs:
             if score <= 0.0:
                 continue
-            chunk_id = self._bm25_corpus_ids[idx]
-            chunk = self._bm25_chunk_map.get(chunk_id)
+            chunk_id = corpus_ids[idx]
+            chunk = chunk_map.get(chunk_id)
             if chunk:
                 results.append({
                     "chunk": chunk,
@@ -271,6 +318,7 @@ class HybridVectorStore:
                 pg_results = self._search_pgvector_sync(query_embedding, top_k=top_k)
                 if pg_results:
                     return pg_results
+                self._pgvector_available = False
             except Exception as exc:
                 logger.debug("pgvector_search_fallback_to_json", error=str(exc))
                 self._pgvector_available = False

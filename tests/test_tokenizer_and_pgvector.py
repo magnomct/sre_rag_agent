@@ -3,6 +3,9 @@ Unit and Integration Tests for Technical SRE Tokenizer, Persistent pgvector Stor
 and Stratified Runbook + Post-Mortem Retrieval (v4.1 Task 1).
 """
 
+import asyncio
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
@@ -207,3 +210,120 @@ def test_search_dense_pgvector_path_and_fallback(monkeypatch):
     fallback_res = hybrid_vector_store.search_dense(emb, top_k=2)
     assert len(fallback_res) >= 1
     assert hybrid_vector_store._pgvector_available is False
+
+
+@pytest.mark.asyncio
+async def test_search_knowledge_offloads_stratified_search_to_thread(monkeypatch):
+    monkeypatch.setattr(hybrid_vector_store, "_pgvector_available", False)
+    loop_thread_id = threading.get_ident()
+    observed_threads: list[int] = []
+
+    original = hybrid_vector_store.hybrid_search_stratified
+
+    def _wrapped(*args, **kwargs):
+        observed_threads.append(threading.get_ident())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(hybrid_vector_store, "hybrid_search_stratified", _wrapped)
+    out = await search_knowledge("CrashLoopBackOff KeyError DATABASE_URL", top_runbooks=2, top_postmortems=1)
+
+    assert out["runbooks"]
+    assert out["postmortems"]
+    assert len(observed_threads) == 1
+    assert observed_threads[0] != loop_thread_id
+
+
+def test_ensure_bm25_thread_safety(monkeypatch):
+    assert hasattr(hybrid_vector_store, "_bm25_lock")
+    init_calls = 0
+    original_init = hybrid_vector_store._init_bm25
+
+    def _counted_init():
+        nonlocal init_calls
+        init_calls += 1
+        return original_init()
+
+    monkeypatch.setattr(hybrid_vector_store, "_init_bm25", _counted_init)
+    monkeypatch.setattr(hybrid_vector_store, "_bm25_index", None)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [
+            pool.submit(hybrid_vector_store.search_bm25, "OOMKilled exit_code=137", 3)
+            for _ in range(6)
+        ]
+        all_results = [f.result() for f in futures]
+
+    assert init_calls == 1
+    assert all(len(res) > 0 for res in all_results)
+
+
+def test_pgvector_probe_ttl_recovery_and_empty_table_guard(monkeypatch):
+    connect_calls = 0
+    state = {"has_ext": True, "regclass": "document_chunks", "has_rows": False}
+
+    class FakeCursor:
+        def __init__(self):
+            self._last_result = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def execute(self, sql, params=None):
+            if "pg_extension" in sql:
+                self._last_result = (1,) if state["has_ext"] else None
+            elif "to_regclass" in sql:
+                self._last_result = (state["regclass"],)
+            elif "FROM document_chunks" in sql and "EXISTS" in sql:
+                self._last_result = (state["has_rows"],)
+            else:
+                self._last_result = None
+
+        def fetchone(self):
+            return self._last_result
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    def _fake_connect():
+        nonlocal connect_calls
+        connect_calls += 1
+        return FakeConn()
+
+    monkeypatch.setattr(hybrid_vector_store, "_connect_postgres", _fake_connect)
+    monkeypatch.setattr(hybrid_vector_store, "_pgvector_available", None)
+
+    # 1. Empty document_chunks table -> probes once, caches False for TTL
+    assert hybrid_vector_store._probe_pgvector() is False
+    assert hybrid_vector_store._pgvector_available is False
+    assert connect_calls == 1
+
+    # 2. Within TTL -> cached False without reconnecting
+    assert hybrid_vector_store._probe_pgvector() is False
+    assert connect_calls == 1
+
+    # 3. Expire TTL and populate table -> recovers automatically to True
+    hybrid_vector_store._pgvector_checked_at -= hybrid_vector_store._pgvector_probe_ttl_seconds + 1.0
+    state["has_rows"] = True
+    assert hybrid_vector_store._probe_pgvector() is True
+    assert hybrid_vector_store._pgvector_available is True
+    assert connect_calls == 2
+
+    # 4. Missing table via to_regclass -> returns False
+    monkeypatch.setattr(hybrid_vector_store, "_pgvector_available", None)
+    state["regclass"] = None
+    assert hybrid_vector_store._probe_pgvector() is False
+    assert hybrid_vector_store._pgvector_available is False
+    assert connect_calls == 3
+
+    # 5. Explicit monkeypatch to False after expired TTL refreshes TTL & skips DB connect
+    hybrid_vector_store._pgvector_checked_at -= hybrid_vector_store._pgvector_probe_ttl_seconds + 1.0
+    monkeypatch.setattr(hybrid_vector_store, "_pgvector_available", False)
+    assert hybrid_vector_store._probe_pgvector() is False
+    assert connect_calls == 3

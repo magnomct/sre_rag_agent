@@ -195,7 +195,8 @@ async def search_knowledge(
     """
     try:
         query_embedding = await asyncio.to_thread(generate_query_embedding, query)
-        stratified = hybrid_vector_store.hybrid_search_stratified(
+        stratified = await asyncio.to_thread(
+            hybrid_vector_store.hybrid_search_stratified,
             query=query,
             query_embedding=query_embedding,
             top_runbooks=top_runbooks,
