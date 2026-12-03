@@ -1,18 +1,21 @@
 """
-SRE RAG Agent — Autonomous Agent Tools Module (v4.0)
+SRE RAG Agent — Autonomous Agent Tools Module (v4.1)
 Provides sandboxed asynchronous tools for the SRE OODA Agent:
 1. query_prometheus: Active Golden Signals and PromQL inspection
 2. get_k8s_events: Kubernetes pod lifecycle and crash events
-3. search_runbooks: 3-stage hybrid search in SRE runbooks
+3. search_knowledge / search_runbooks: Stratified 3-stage hybrid search in SRE runbooks & post-mortems
 4. execute_mitigation: Whitelisted corrective remediation actions with guardrails
 """
 
+import asyncio
+import re
 import time
 import httpx
 import structlog
 from typing import Dict, Any, List, Optional
 from config import settings
 from rag.embeddings import generate_query_embedding
+from rag.indexer import sre_indexer, DocumentChunk
 from rag.vector_store import hybrid_vector_store
 
 logger = structlog.get_logger()
@@ -106,29 +109,150 @@ async def get_k8s_events(namespace: str = "default", pod_name: str = "") -> Dict
     }
 
 
-async def search_runbooks(query: str, top_k: int = 3) -> Dict[str, Any]:
+_POSTMORTEM_SECTION_PRIORITIES = (
+    ("o que deu certo", "what worked"),
+    ("mitigação", "mitigacao", "action taken"),
+    ("action items",),
+)
+
+
+def _strip_chunk_prefix(content: str) -> str:
+    """Remove leading '[Title > Section]' bracket prefix added by the indexer."""
+    stripped = re.sub(r"^\[[^\n]+\]\s*", "", content.strip())
+    return stripped.strip()
+
+
+def _extract_inline_section(content: str) -> Optional[str]:
+    """Extract body from inline markdown headings matching post-mortem mitigation sections."""
+    for group in _POSTMORTEM_SECTION_PRIORITIES:
+        for heading in group:
+            pattern = re.compile(
+                rf"^#{{1,3}}\s+.*{re.escape(heading)}.*$\n(.*?)(?=^#{{1,3}}\s+|\Z)",
+                re.IGNORECASE | re.MULTILINE | re.DOTALL,
+            )
+            match = pattern.search(content)
+            if match and match.group(1).strip():
+                return match.group(1).strip()
+    return None
+
+
+def _preview(text: str, limit: int = 300) -> str:
+    """Return a clean bounded text preview."""
+    return text[:limit] + ("..." if len(text) > limit else "")
+
+
+def _format_knowledge_item(result: Dict[str, Any], include_what_worked: bool = False) -> Dict[str, Any]:
+    """Serialize a stratified vector store hit into tool output schema."""
+    chunk = result["chunk"]
+    item: Dict[str, Any] = {
+        "chunk_id": chunk.id,
+        "title": chunk.title,
+        "source": chunk.source,
+        "category": chunk.category,
+        "section": chunk.section,
+        "score": float(result.get("cross_score", result.get("rrf_score", result.get("score", 0.0)))),
+        "content_preview": _preview(chunk.content),
+    }
+    if include_what_worked:
+        item["what_worked_last_time"] = _extract_what_worked_last_time(chunk)
+    return item
+
+
+def _extract_what_worked_last_time(chunk: DocumentChunk) -> str:
     """
-    Search historical runbooks and postmortems using 3-stage Hybrid Search (pgvector + BM25 + FlashRank).
+    Extract actionable remediation lessons ('O que deu certo' / 'Action Taken' / 'Mitigação' /
+    'Action Items') from a post-mortem chunk or its same-source sibling sections.
+    """
+    section_lower = (chunk.section or "").lower()
+    for group in _POSTMORTEM_SECTION_PRIORITIES[:2]:
+        if any(key in section_lower for key in group):
+            body = _strip_chunk_prefix(chunk.content)
+            if body:
+                return body
+
+    siblings = [c for c in sre_indexer.chunks if c.source == chunk.source]
+    for group in _POSTMORTEM_SECTION_PRIORITIES:
+        for sib in siblings:
+            sib_sec = (sib.section or "").lower()
+            if any(key in sib_sec for key in group):
+                body = _strip_chunk_prefix(sib.content)
+                if body:
+                    return body
+
+    inline_match = _extract_inline_section(chunk.content)
+    if inline_match:
+        return inline_match
+
+    return _preview(_strip_chunk_prefix(chunk.content))
+
+
+async def search_knowledge(
+    query: str, top_runbooks: int = 3, top_postmortems: int = 2
+) -> Dict[str, Any]:
+    """
+    Search SRE runbooks and historical post-mortems separately using stratified 3-stage
+    Hybrid Search (pgvector + BM25 + FlashRank) and attach 'what_worked_last_time'.
     """
     try:
-        query_embedding = generate_query_embedding(query)
-        results = hybrid_vector_store.hybrid_search(
+        query_embedding = await asyncio.to_thread(generate_query_embedding, query)
+        stratified = hybrid_vector_store.hybrid_search_stratified(
             query=query,
             query_embedding=query_embedding,
-            top_k=top_k * 2,
-            top_n=top_k,
+            top_runbooks=top_runbooks,
+            top_postmortems=top_postmortems,
         )
 
-        formatted = []
-        for r in results:
-            chunk = r["chunk"]
-            formatted.append({
-                "title": chunk.title,
-                "source": chunk.source,
-                "category": chunk.category,
-                "score": r.get("cross_score", r.get("rrf_score", 0.0)),
-                "content_preview": chunk.content[:300] + "...",
-            })
+        runbooks = [
+            _format_knowledge_item(r, include_what_worked=False)
+            for r in stratified.get("runbooks", [])
+        ]
+        postmortems = [
+            _format_knowledge_item(r, include_what_worked=True)
+            for r in stratified.get("postmortems", [])
+        ]
+
+        return {
+            "query": query,
+            "total_runbooks": len(runbooks),
+            "total_postmortems": len(postmortems),
+            "runbooks": runbooks,
+            "postmortems": postmortems,
+        }
+    except Exception as e:
+        logger.error("search_knowledge_tool_failed", error=str(e))
+        return {
+            "query": query,
+            "total_runbooks": 0,
+            "total_postmortems": 0,
+            "runbooks": [],
+            "postmortems": [],
+            "error": str(e),
+        }
+
+
+async def search_runbooks(query: str, top_k: int = 3) -> Dict[str, Any]:
+    """
+    Search historical runbooks and postmortems using 3-stage Hybrid Search (backward-compatible wrapper).
+    """
+    try:
+        knowledge = await search_knowledge(query=query, top_runbooks=top_k, top_postmortems=1)
+        if "error" in knowledge and not knowledge["runbooks"] and not knowledge["postmortems"]:
+            return {"query": query, "total_found": 0, "results": [], "error": knowledge["error"]}
+
+        combined = list(knowledge.get("runbooks", []))
+        if len(combined) < top_k:
+            combined.extend(knowledge.get("postmortems", []))
+
+        formatted = [
+            {
+                "title": item["title"],
+                "source": item["source"],
+                "category": item["category"],
+                "score": item["score"],
+                "content_preview": item["content_preview"],
+            }
+            for item in combined[:top_k]
+        ]
 
         return {"query": query, "total_found": len(formatted), "results": formatted}
     except Exception as e:

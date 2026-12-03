@@ -57,13 +57,43 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 async def init_db() -> bool:
     """
     Verify database connectivity during startup and ensure relational schema exists.
+    Guards pgvector extension creation so plain Postgres instances do not fail lifespan.
     Returns True if database is reachable, False otherwise.
     """
     try:
+        from sqlalchemy import text
         from models import Base
+
+        pgvector_ready = False
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            pgvector_ready = True
+        except Exception as ext_exc:
+            logger.warning("pgvector_extension_unavailable", error=str(ext_exc))
+
         async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        logger.info("database_connection_initialized", host=settings.postgres_host, db=settings.postgres_db)
+            tables = (
+                None
+                if pgvector_ready
+                else [t for t in Base.metadata.sorted_tables if t.name != "document_chunks"]
+            )
+            await conn.run_sync(lambda sync_conn: Base.metadata.create_all(sync_conn, tables=tables))
+            if pgvector_ready:
+                await conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS idx_document_chunks_hnsw "
+                        "ON document_chunks USING hnsw (embedding vector_cosine_ops) "
+                        "WITH (m = 16, ef_construction = 64)"
+                    )
+                )
+
+        logger.info(
+            "database_connection_initialized",
+            host=settings.postgres_host,
+            db=settings.postgres_db,
+            pgvector_ready=pgvector_ready,
+        )
         return True
     except Exception as exc:
         try:

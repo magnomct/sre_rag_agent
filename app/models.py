@@ -17,6 +17,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
 
+try:
+    from pgvector.sqlalchemy import Vector
+except Exception:  # pragma: no cover - offline fallback when pgvector is absent
+    from sqlalchemy import JSON as _FallbackJSON
+
+    def Vector(_dim: int = 384):  # type: ignore[misc]
+        return _FallbackJSON()
+
 
 class QueryHistoryRecord(Base):
     """Stores persistent history of questions and generated RAG answers."""
@@ -94,6 +102,27 @@ class ChaosEventRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
+    )
+
+
+class DocumentChunkRecord(Base):
+    """Persistent knowledge base chunk with technical search tokens and 384-d pgvector embedding."""
+    __tablename__ = "document_chunks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chunk_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    source: Mapped[str] = mapped_column(String(500), nullable=False)
+    category: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    section: Mapped[str] = mapped_column(String(500), default="")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    search_tokens: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    embedding: Mapped[Optional[list[float]]] = mapped_column(Vector(384), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
     )
 
 
