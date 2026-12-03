@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     )
     log_level: str = Field(default="INFO", description="Log level")
     log_format: str = Field(default="json", description="Log format: json or console")
+    require_human_approval: bool = Field(
+        default=True,
+        description="Enforce Human-in-the-Loop approval gate before executing automated remediations",
+    )
 
     # Server
     host: str = Field(default="0.0.0.0", description="Server host")

@@ -105,22 +105,22 @@ class SREKnowledgeIndexer:
                 return line[2:].strip()
         return filename.replace(".md", "").replace("-", " ").title()
 
-    def parse_markdown_to_chunks(self, filepath: Path) -> list[DocumentChunk]:
-        """
-        Parses a markdown file into semantic chunks grouped by sections (## / ###).
-        """
-        try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                raw_content = f.read()
-        except Exception as e:
-            logger.error("read_doc_failed", file=str(filepath), error=str(e))
-            return []
+    def parse_markdown_content(
+        self,
+        raw_content: str,
+        filename: str,
+        category: str,
+        source: Optional[str] = None,
+    ) -> list[DocumentChunk]:
+        """Parse raw markdown text into semantic DocumentChunk entries grouped by headings."""
+        doc_title = self._extract_document_title(raw_content, filename)
+        resolved_source = source or (
+            f"docs/{category}s/{filename}"
+            if category in ["runbook", "postmortem"]
+            else f"docs/{filename}"
+        )
+        stem = Path(filename).stem
 
-        doc_title = self._extract_document_title(raw_content, filepath.name)
-        category = self._determine_category(filepath)
-        rel_source = str(filepath.name)
-
-        # Split content by markdown section headings
         section_pattern = re.compile(r"^(#{1,3}\s+.*)$", re.MULTILINE)
         splits = section_pattern.split(raw_content)
 
@@ -137,7 +137,6 @@ class SREKnowledgeIndexer:
 
             if part.startswith("#"):
                 current_section = part.lstrip("#").strip()
-                # Next part contains the body for this heading
                 if i + 1 < len(splits):
                     body = splits[i + 1].strip()
                     i += 1
@@ -148,19 +147,19 @@ class SREKnowledgeIndexer:
 
             if len(body) > 30:  # Ignore trivial snippets
                 chunk_seq += 1
-                chunk_id = f"{filepath.stem}-{chunk_seq}"
+                chunk_id = f"{stem}-{chunk_seq}"
                 full_text = f"[{doc_title} > {current_section}]\n{body}"
 
                 chunks.append(
                     DocumentChunk(
                         id=chunk_id,
                         title=doc_title,
-                        source=f"docs/{category}s/{filepath.name}" if category in ["runbook", "postmortem"] else f"docs/{filepath.name}",
+                        source=resolved_source,
                         category=category,
                         section=current_section,
                         content=full_text,
                         metadata={
-                            "filename": filepath.name,
+                            "filename": filename,
                             "section": current_section,
                             "length": len(full_text),
                         },
@@ -169,6 +168,55 @@ class SREKnowledgeIndexer:
             i += 1
 
         return chunks
+
+    def parse_markdown_to_chunks(self, filepath: Path) -> list[DocumentChunk]:
+        """
+        Parses a markdown file into semantic chunks grouped by sections (## / ###).
+        """
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                raw_content = f.read()
+        except Exception as e:
+            logger.error("read_doc_failed", file=str(filepath), error=str(e))
+            return []
+
+        category = self._determine_category(filepath)
+        return self.parse_markdown_content(raw_content, filepath.name, category)
+
+    def upsert_markdown_document(
+        self,
+        raw_content: str,
+        filename: str,
+        category: str = "postmortem",
+        source: Optional[str] = None,
+    ) -> list[DocumentChunk]:
+        """Embed and idempotently upsert a markdown document's chunks into the live index."""
+        if not self._is_indexed:
+            self.build_index()
+
+        new_chunks = self.parse_markdown_content(
+            raw_content, filename=filename, category=category, source=source
+        )
+        if not new_chunks:
+            return []
+
+        from rag.embeddings import generate_embeddings
+
+        embeddings = generate_embeddings([c.content for c in new_chunks])
+        for chunk, emb in zip(new_chunks, embeddings):
+            norm = math.sqrt(sum(x * x for x in emb)) or 1.0
+            chunk.embedding = [x / norm for x in emb]
+
+        target_sources = {c.source for c in new_chunks}
+        target_ids = {c.id for c in new_chunks}
+        self.chunks = [
+            c
+            for c in self.chunks
+            if c.source not in target_sources and c.id not in target_ids
+        ]
+        self.chunks.extend(new_chunks)
+        self._is_indexed = True
+        return new_chunks
 
     def load_all_chunks(self) -> list[DocumentChunk]:
         """Scans docs directory and returns all parsed chunks."""

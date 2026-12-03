@@ -11,6 +11,7 @@ import pytest
 from agent.correlator import correlate_changes_to_alert
 from agent.sre_agent import sre_agent
 from agent.tools import ALLOWED_MITIGATION_ACTIONS, get_recent_deployments
+from config import settings
 import database
 from integrations.argocd import argocd_store
 
@@ -348,6 +349,8 @@ async def test_ooda_auto_mitigate_and_organic_redis_remediation(monkeypatch):
         },
         publish_sse=False,
     )
+    monkeypatch.setattr(settings, "require_human_approval", False)
+    monkeypatch.setattr(settings, "environment", "development")
     mitigated = await sre_agent.run_ooda_investigation(
         "OOMKilled exit_code=137", auto_mitigate=True, namespace="sre-rag"
     )

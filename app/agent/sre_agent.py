@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 
 import structlog
 
+from agent.approval import approval_gate
 from agent.correlator import correlate_changes_to_alert
 from agent.tools import (
     ALLOWED_MITIGATION_ACTIONS,
@@ -291,30 +292,58 @@ class SREAgent:
         # =====================================================================
         # 4. ACT
         # =====================================================================
-        if auto_mitigate:
+        hitl_enforced = bool(settings.require_human_approval or settings.is_production)
+        params: Dict[str, Any] = {
+            "namespace": target_namespace,
+            "recommended_command": recommended_command,
+        }
+        if suspected_change:
+            params["revision"] = suspected_change.get("revision")
+            if suspected_change.get("previous_revision"):
+                params["previous_revision"] = suspected_change.get("previous_revision")
+
+        if auto_mitigate and not hitl_enforced:
             thought_act = f"Executing automated remediation: '{selected_action}' on '{target_resource}'."
             await self._emit_stream("ACT", thought_act, tool="execute_mitigation")
-            params: Dict[str, Any] = {
-                "namespace": target_namespace,
-                "recommended_command": recommended_command,
-            }
-            if suspected_change:
-                params["revision"] = suspected_change.get("revision")
-                if suspected_change.get("previous_revision"):
-                    params["previous_revision"] = suspected_change.get("previous_revision")
             act_result = await execute_mitigation(selected_action, target_resource, parameters=params)
             act_result["recommended_command"] = recommended_command
+            report_status = "mitigated"
         else:
-            thought_act = (
-                f"Mitigation plan prepared for operator approval: Run '{recommended_command}' "
-                f"({selected_action} on '{target_resource}')."
+            approval_req = await approval_gate.create_request(
+                action=selected_action,
+                target=target_resource,
+                recommended_command=recommended_command,
+                description=ALLOWED_MITIGATION_ACTIONS.get(selected_action, ""),
+                namespace=target_namespace,
+                incident_query=incident_query,
+                root_cause=root_cause,
+                parameters=params,
+                suspected_revision=str((suspected_change or {}).get("revision") or ""),
+                previous_revision=str((suspected_change or {}).get("previous_revision") or ""),
+                requested_by="sre-agent",
             )
-            await self._emit_stream("ACT", thought_act, tool="operator_confirmation")
+            if auto_mitigate:
+                thought_act = (
+                    f"HITL approval policy intercepted auto_mitigate for '{selected_action}' on "
+                    f"'{target_resource}' (approval_id={approval_req['approval_id']}). Awaiting human approval."
+                )
+                report_status = "pending_approval"
+            else:
+                thought_act = (
+                    f"Mitigation plan queued for operator approval: '{recommended_command}' "
+                    f"({selected_action} on '{target_resource}', approval_id={approval_req['approval_id']})."
+                )
+                report_status = "recommendation_ready"
+
+            await self._emit_stream("ACT", thought_act, tool="approval_gate", data=approval_req)
             act_result = {
-                "status": "ready_for_approval",
+                "status": "pending_approval",
+                "approval_id": approval_req["approval_id"],
                 "recommended_command": recommended_command,
                 "action": selected_action,
                 "target": target_resource,
+                "description": ALLOWED_MITIGATION_ACTIONS.get(selected_action, ""),
+                "policy_enforced": hitl_enforced,
             }
 
         timeline.append({"step": "ACT", "thought": thought_act, "data": act_result})
@@ -323,7 +352,7 @@ class SREAgent:
         final_report = {
             "incident": incident_query,
             "namespace": target_namespace,
-            "status": "mitigated" if auto_mitigate else "recommendation_ready",
+            "status": report_status,
             "root_cause": root_cause,
             "remediation": act_result,
             "best_runbook": top_runbook.get("title") if top_runbook else "General Runbook",

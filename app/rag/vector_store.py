@@ -61,21 +61,35 @@ class HybridVectorStore:
         try:
             chunks = sre_indexer.chunks
             if not chunks:
+                self._bm25_index = None
+                self._bm25_corpus_ids = []
+                self._bm25_chunk_map = {}
                 return
 
             corpus_tokens = []
-            self._bm25_corpus_ids = []
-            self._bm25_chunk_map = {}
+            new_corpus_ids: List[str] = []
+            new_chunk_map: Dict[str, DocumentChunk] = {}
             for chunk in chunks:
                 tokens = tokenize_technical(chunk.content)
                 corpus_tokens.append(tokens)
-                self._bm25_corpus_ids.append(chunk.id)
-                self._bm25_chunk_map[chunk.id] = chunk
+                new_corpus_ids.append(chunk.id)
+                new_chunk_map[chunk.id] = chunk
 
-            self._bm25_index = BM25Okapi(corpus_tokens)
+            new_bm25 = BM25Okapi(corpus_tokens)
+            self._bm25_corpus_ids = new_corpus_ids
+            self._bm25_chunk_map = new_chunk_map
+            self._bm25_index = new_bm25
             logger.info("bm25_corpus_initialized", total_chunks=len(corpus_tokens))
         except Exception as e:
             logger.warning("bm25_initialization_failed", error=str(e))
+
+    def refresh_bm25(self) -> int:
+        """Thread-safely rebuild BM25 index and chunk map from current sre_indexer.chunks."""
+        with self._bm25_lock:
+            if not sre_indexer._is_indexed and not sre_indexer.chunks:
+                sre_indexer.build_index()
+            self._init_bm25()
+            return len(self._bm25_corpus_ids)
 
     def _ensure_bm25(self):
         """Thread-safely lazily load sre_indexer and rebuild BM25 if chunks changed or were not loaded."""
@@ -279,9 +293,10 @@ class HybridVectorStore:
     def search_bm25(self, query: str, top_k: int = 20) -> List[Dict[str, Any]]:
         """Perform sparse lexical search using BM25 with technical tokenization."""
         self._ensure_bm25()
-        bm25_index = self._bm25_index
-        corpus_ids = self._bm25_corpus_ids
-        chunk_map = self._bm25_chunk_map
+        with self._bm25_lock:
+            bm25_index = self._bm25_index
+            corpus_ids = list(self._bm25_corpus_ids)
+            chunk_map = dict(self._bm25_chunk_map)
         if not bm25_index or not corpus_ids:
             return []
 

@@ -152,7 +152,40 @@ class DeploymentChangeRecord(Base):
     )
 
 
+class AgentApprovalRecord(Base):
+    """Persistent stateful Human-in-the-Loop (HITL) remediation approval records."""
+    __tablename__ = "agent_approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    approval_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    incident_query: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    namespace: Mapped[str] = mapped_column(String(100), nullable=False, default="sre-rag", index=True)
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    target: Mapped[str] = mapped_column(String(255), nullable=False)
+    recommended_command: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    root_cause: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    parameters_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    suspected_revision: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    previous_revision: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_approval", index=True)
+    requested_by: Mapped[str] = mapped_column(String(255), nullable=False, default="sre-agent")
+    approved_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    rejected_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    decision_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    execution_result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # Indexes for telemetry aggregation and dashboard filters
 Index("idx_incident_perf", IncidentSimulationRecord.scenario_id, IncidentSimulationRecord.difficulty)
 Index("idx_chaos_audit", ChaosEventRecord.event_type, ChaosEventRecord.created_at)
 Index("idx_deployment_changes_ns_time", DeploymentChangeRecord.namespace, DeploymentChangeRecord.deployed_at)
+Index("idx_agent_approvals_status_created", AgentApprovalRecord.status, AgentApprovalRecord.created_at)
