@@ -71,3 +71,37 @@ export async function queryRAG(question) {
 export async function getHistory() {
   return fetchAPI('/api/v1/history');
 }
+
+export async function approveRemediation(approvalId, approver = 'sre-oncall', note = '') {
+  return fetchAPI(`/api/v1/agent/remediations/${encodeURIComponent(approvalId)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ approver, note }),
+  });
+}
+
+export async function rejectRemediation(
+  approvalId,
+  approver = 'sre-oncall',
+  reason = 'Rejected in War Room',
+  note = ''
+) {
+  return fetchAPI(`/api/v1/agent/remediations/${encodeURIComponent(approvalId)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ approver, reason, note }),
+  });
+}
+
+export async function generatePostmortem(payload) {
+  return fetchAPI('/api/v1/postmortems/generate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getRecentArgoDeployments(namespace = '', windowMinutes = 60) {
+  const params = new URLSearchParams({ window_minutes: String(windowMinutes) });
+  if (namespace) {
+    params.set('namespace', namespace);
+  }
+  return fetchAPI(`/api/v1/argocd/deployments?${params.toString()}`);
+}

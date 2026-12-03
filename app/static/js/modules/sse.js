@@ -65,6 +65,17 @@ export function initSSE(onEvent) {
     }
   });
 
+  ['agent_stream', 'argocd_deploy', 'approval_update', 'postmortem_generated'].forEach((eventName) => {
+    eventSource.addEventListener(eventName, (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (onEvent) onEvent(eventName, data);
+      } catch (err) {
+        console.warn(`[SSE] Error parsing ${eventName} event:`, err);
+      }
+    });
+  });
+
   eventSource.onerror = (err) => {
     console.warn(`[SSE] Connection error. Reconnecting in ${reconnectDelay}ms...`, err);
     const badge = document.getElementById('sse-status-badge');
