@@ -5,6 +5,7 @@ correlation, stratified runbook/post-mortem retrieval, and live SSE streaming.
 """
 
 import asyncio
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -23,6 +24,17 @@ from config import settings
 from events import broadcaster
 
 logger = structlog.get_logger()
+
+_SAFE_K8S_ARGOCD_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
+_INVALID_REVISION_SENTINELS = frozenset({"", "none", "null"})
+
+
+def _sanitize_identifier(value: Any, fallback: str) -> str:
+    """Validate K8s/ArgoCD identifiers against shell metacharacters, falling back safely."""
+    cleaned = str(value or "").strip()
+    if cleaned and _SAFE_K8S_ARGOCD_ID_RE.fullmatch(cleaned):
+        return cleaned
+    return fallback
 
 
 _ORGANIC_REMEDIATION_RULES = (
@@ -77,28 +89,34 @@ def _select_remediation_plan(
     correlation: Dict[str, Any],
 ) -> Dict[str, Any]:
     """Select root cause, whitelisted mitigation action, target, and command from causal evidence."""
+    safe_ns = _sanitize_identifier(target_namespace, "sre-rag")
     if suspected_change:
-        app_name = str(suspected_change.get("app_name") or "sre-rag-api").strip()
-        revision = str(suspected_change.get("revision") or "unknown").strip()
-        previous_revision = str(suspected_change.get("previous_revision") or "").strip()
+        safe_app = _sanitize_identifier(suspected_change.get("app_name"), "sre-rag-api")
+        safe_rev = _sanitize_identifier(suspected_change.get("revision"), "unknown")
+        raw_prev = str(suspected_change.get("previous_revision") or "").strip()
+        if raw_prev.lower() in _INVALID_REVISION_SENTINELS or raw_prev == safe_rev:
+            safe_prev = ""
+        else:
+            safe_prev = _sanitize_identifier(raw_prev, "")
+
         diff_note = str(suspected_change.get("diff_summary") or "").strip()
         diff_clause = f": {diff_note}" if diff_note else ""
         root_cause = (
-            f"Recent ArgoCD deployment '{app_name}' (revision {revision}) in namespace "
-            f"'{target_namespace}' correlates with incident symptoms "
+            f"Recent ArgoCD deployment '{safe_app}' (revision {safe_rev}) in namespace "
+            f"'{safe_ns}' correlates with incident symptoms "
             f"(score={correlation['correlation_score']:.2f}){diff_clause}."
         )
-        if previous_revision:
-            recommended_command = f"argocd app rollback {app_name} {previous_revision}"
+        if safe_prev:
+            recommended_command = f"argocd app rollback {safe_app} {safe_prev}"
         else:
             recommended_command = (
-                f"kubectl rollout undo deployment/{app_name} -n {target_namespace} "
-                f"# ArgoCD revision {revision} has no previous_revision"
+                f"kubectl rollout undo deployment/{safe_app} -n {safe_ns} "
+                f"# ArgoCD revision {safe_rev} has no valid previous_revision"
             )
         return {
             "root_cause": root_cause,
             "selected_action": "rollout_undo",
-            "target_resource": f"argocd/{app_name}",
+            "target_resource": f"argocd/{safe_app}",
             "recommended_command": recommended_command,
             "confidence_score": round(
                 min(0.99, max(0.75, 0.55 + correlation["correlation_score"] * 0.45)), 2
@@ -114,7 +132,7 @@ def _select_remediation_plan(
                 "root_cause": root_cause,
                 "selected_action": action,
                 "target_resource": target,
-                "recommended_command": cmd_tpl.format(ns=target_namespace),
+                "recommended_command": cmd_tpl.format(ns=safe_ns),
                 "confidence_score": confidence,
             }
 
@@ -122,7 +140,7 @@ def _select_remediation_plan(
         "root_cause": "Runtime pod instability with no recent ArgoCD deployment correlation; rolling restart recommended.",
         "selected_action": "restart_deployment",
         "target_resource": "deployment/sre-rag-api",
-        "recommended_command": f"kubectl rollout restart deployment/sre-rag-api -n {target_namespace}",
+        "recommended_command": f"kubectl rollout restart deployment/sre-rag-api -n {safe_ns}",
         "confidence_score": 0.82,
     }
 
@@ -160,8 +178,8 @@ class SREAgent:
         3. DECIDE: Hypothesize causal root cause and select change-aware remediation action.
         4. ACT: Execute or formulate the targeted mitigation command.
         """
-        start_time = time.time()
-        target_namespace = (namespace or "sre-rag").strip() or "sre-rag"
+        start_time = time.monotonic()
+        target_namespace = _sanitize_identifier(namespace, "sre-rag")
         timeline: List[Dict[str, Any]] = []
 
         # =====================================================================
@@ -301,7 +319,7 @@ class SREAgent:
 
         timeline.append({"step": "ACT", "thought": thought_act, "data": act_result})
 
-        elapsed = round(time.time() - start_time, 3)
+        elapsed = round(time.monotonic() - start_time, 3)
         final_report = {
             "incident": incident_query,
             "namespace": target_namespace,

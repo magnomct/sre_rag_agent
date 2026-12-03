@@ -211,7 +211,11 @@ async def test_ooda_recommends_argocd_rollback_only_when_recent_change_correlate
     assert report["remediation"]["action"] in ALLOWED_MITIGATION_ACTIONS
     assert "what_worked_last_time" in report
     assert isinstance(report["what_worked_last_time"], str)
-    assert len(report["what_worked_last_time"].strip()) > 0
+    assert report["what_worked_last_time"] != "No historical post-mortem mitigation recorded."
+    assert any(
+        term in report["what_worked_last_time"].lower()
+        for term in ("rollback", "kubectl", "restaurou")
+    )
 
 
 @pytest.mark.asyncio
@@ -352,3 +356,304 @@ async def test_ooda_auto_mitigate_and_organic_redis_remediation(monkeypatch):
     assert mitigated["remediation"]["status"] == "executed"
     assert mitigated["remediation"]["action"] == "rollout_undo"
     assert "argocd app rollback sre-rag-api good-oom-rev-76" in mitigated["remediation"]["recommended_command"]
+
+
+def test_correlation_blocks_delta_zero_healthy_deploy_and_enforces_namespace_and_clock_skew(
+    monkeypatch,
+):
+    fixed_now = 1_760_000_000.0
+    monkeypatch.setattr("agent.correlator.time.time", lambda: fixed_now)
+
+    # 1. delta_t == 0 healthy, synced, zero-overlap deploy must NOT trigger rollback (recency=0.45 guard)
+    delta_zero_res = correlate_changes_to_alert(
+        incident_query="high P99 latency spike",
+        namespace="sre-rag",
+        k8s_status={"exit_code": 0, "status": "Running"},
+        deployments=[
+            {
+                "app_name": "sre-rag-api",
+                "namespace": "sre-rag",
+                "revision": "zero-delta-healthy",
+                "deployed_at": fixed_now,
+                "diff_summary": "updated footer banner",
+                "sync_status": "Synced",
+                "health_status": "Healthy",
+            }
+        ],
+        window_minutes=30,
+    )
+    assert delta_zero_res["is_change_related"] is False
+    assert delta_zero_res["suspected_change"] is None
+
+    # 2. Empty/whitespace namespace must default to "default" and never leak other namespaces
+    cross_ns_deploys = [
+        {
+            "app_name": "prometheus",
+            "namespace": "monitoring",
+            "revision": "mon-degraded-1",
+            "deployed_at": fixed_now - 30,
+            "diff_summary": "OOMKilled memory limit",
+            "health_status": "Degraded",
+        }
+    ]
+    for blank_ns in ("", "   "):
+        isolated_res = correlate_changes_to_alert(
+            incident_query="OOMKilled memory limit",
+            namespace=blank_ns,
+            k8s_status={"exit_code": 137},
+            deployments=cross_ns_deploys,
+            window_minutes=30,
+        )
+        assert isolated_res["is_change_related"] is False
+        assert isolated_res["suspected_change"] is None
+
+    # 3. Clock skew boundaries: +30s accepted, +120s rejected
+    skew_ok = correlate_changes_to_alert(
+        incident_query="OOMKilled",
+        namespace="sre-rag",
+        k8s_status={"exit_code": 137},
+        deployments=[
+            {
+                "app_name": "sre-rag-api",
+                "namespace": "sre-rag",
+                "revision": "skew-30s",
+                "deployed_at": fixed_now + 30.0,
+                "diff_summary": "memory limit",
+                "health_status": "Degraded",
+            }
+        ],
+        window_minutes=30,
+    )
+    assert skew_ok["is_change_related"] is True
+    assert skew_ok["suspected_change"]["revision"] == "skew-30s"
+
+    skew_too_far = correlate_changes_to_alert(
+        incident_query="OOMKilled",
+        namespace="sre-rag",
+        k8s_status={"exit_code": 137},
+        deployments=[
+            {
+                "app_name": "sre-rag-api",
+                "namespace": "sre-rag",
+                "revision": "skew-120s",
+                "deployed_at": fixed_now + 120.0,
+                "diff_summary": "memory limit",
+                "health_status": "Degraded",
+            }
+        ],
+        window_minutes=30,
+    )
+    assert skew_too_far["is_change_related"] is False
+    assert skew_too_far["suspected_change"] is None
+
+
+def test_correlation_disambiguates_multi_app_same_namespace_and_uses_commit_message():
+    now = time.time()
+    deployments = [
+        {
+            "app_name": "payment-worker",
+            "namespace": "prod",
+            "revision": "worker-rev-2",
+            "deployed_at": now - 60,  # newer
+            "diff_summary": "updated timeout configuration",
+            "commit_message": "chore: adjust worker timeout",
+            "sync_status": "Synced",
+            "health_status": "Degraded",
+        },
+        {
+            "app_name": "payment-api",
+            "namespace": "prod",
+            "revision": "api-rev-9",
+            "previous_revision": "api-rev-8",
+            "deployed_at": now - 180,  # slightly older
+            "diff_summary": "updated timeout configuration",
+            "commit_message": "fix: adjust DATABASE_URL retry config",
+            "sync_status": "Synced",
+            "health_status": "Degraded",
+        },
+    ]
+    res = correlate_changes_to_alert(
+        incident_query="CrashLoopBackOff KeyError DATABASE_URL",
+        namespace="prod",
+        k8s_status={"pod": "payment-api-6d9f8b-xyz", "status": "CrashLoopBackOff"},
+        deployments=deployments,
+        window_minutes=30,
+    )
+    assert res["is_change_related"] is True
+    assert res["suspected_change"]["app_name"] == "payment-api"
+    assert res["suspected_change"]["revision"] == "api-rev-9"
+
+    # Pure app_name + pod tie-breaking when diff_summary and commit_message are identical
+    identical_diff_deploys = [
+        {
+            "app_name": "payment-worker",
+            "namespace": "prod",
+            "revision": "worker-rev-5",
+            "deployed_at": now - 60,
+            "diff_summary": "updated resource limits",
+            "commit_message": "bump chart",
+            "sync_status": "Synced",
+            "health_status": "Degraded",
+        },
+        {
+            "app_name": "payment-api",
+            "namespace": "prod",
+            "revision": "api-rev-12",
+            "previous_revision": "api-rev-11",
+            "deployed_at": now - 150,
+            "diff_summary": "updated resource limits",
+            "commit_message": "bump chart",
+            "sync_status": "Synced",
+            "health_status": "Degraded",
+        },
+    ]
+    res_app_only = correlate_changes_to_alert(
+        incident_query="CrashLoopBackOff",
+        namespace="prod",
+        k8s_status={"pod": "payment-api-6d9f8b-xyz", "status": "CrashLoopBackOff"},
+        deployments=identical_diff_deploys,
+        window_minutes=30,
+    )
+    assert res_app_only["is_change_related"] is True
+    assert res_app_only["suspected_change"]["app_name"] == "payment-api"
+    assert res_app_only["suspected_change"]["revision"] == "api-rev-12"
+
+    # Organic spike mentioning app_name with healthy/unrelated diff must NOT false-trigger
+    organic = correlate_changes_to_alert(
+        incident_query="payment-api high P99 latency traffic spike",
+        namespace="prod",
+        k8s_status={"pod": "payment-api-6d9f8b-xyz", "status": "Running"},
+        deployments=[
+            {
+                "app_name": "payment-api",
+                "namespace": "prod",
+                "revision": "api-healthy-1",
+                "deployed_at": now - 180,
+                "diff_summary": "updated footer banner",
+                "commit_message": "docs: clarify readme",
+                "sync_status": "Synced",
+                "health_status": "Healthy",
+            }
+        ],
+        window_minutes=30,
+    )
+    assert organic["is_change_related"] is False
+    assert organic["suspected_change"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_recent_deployments_tool_defaults_blank_namespace_and_filters_app_name(
+    monkeypatch,
+):
+    class OfflineFactory:
+        def __call__(self):
+            raise ConnectionRefusedError("Postgres offline")
+
+    monkeypatch.setattr(database, "AsyncSessionFactory", OfflineFactory())
+    now = time.time()
+    await argocd_store.record_event(
+        {
+            "app_name": "default-api",
+            "namespace": "default",
+            "revision": "def-1",
+            "deployed_at": now - 60,
+        },
+        publish_sse=False,
+    )
+    await argocd_store.record_event(
+        {
+            "app_name": "monitoring-prom",
+            "namespace": "monitoring",
+            "revision": "mon-1",
+            "deployed_at": now - 30,
+        },
+        publish_sse=False,
+    )
+    await argocd_store.record_event(
+        {
+            "app_name": "billing-api",
+            "namespace": "sre-rag",
+            "revision": "bill-1",
+            "deployed_at": now - 45,
+        },
+        publish_sse=False,
+    )
+
+    for blank_ns in ("", "   "):
+        out_default = await get_recent_deployments(namespace=blank_ns, window_minutes=30)
+        assert out_default["namespace"] == "default"
+        assert [d["revision"] for d in out_default["deployments"]] == ["def-1"]
+
+    out_app = await get_recent_deployments(
+        namespace=" sre-rag ", app_name=" billing-api ", window_minutes=30
+    )
+    assert out_app["namespace"] == "sre-rag"
+    assert out_app["app_name"] == "billing-api"
+    assert [d["revision"] for d in out_app["deployments"]] == ["bill-1"]
+
+
+@pytest.mark.asyncio
+async def test_ooda_command_sanitization_and_self_rollback_guards(monkeypatch):
+    class OfflineFactory:
+        def __call__(self):
+            raise ConnectionRefusedError("Postgres offline")
+
+    monkeypatch.setattr(database, "AsyncSessionFactory", OfflineFactory())
+
+    # 1. Self-rollback (previous_revision == revision) & sentinel strings ("null", "None")
+    for bad_prev in ("same-rev-10", "null", "NONE", "None", "   "):
+        argocd_store.clear_memory()
+        await argocd_store.record_event(
+            {
+                "app_name": "sre-rag-api",
+                "namespace": "sre-rag",
+                "revision": "same-rev-10",
+                "previous_revision": bad_prev,
+                "diff_summary": "changed DATABASE_URL secret mount name",
+                "health_status": "Degraded",
+            },
+            publish_sse=False,
+        )
+        rep = await sre_agent.run_ooda_investigation(
+            "CrashLoopBackOff KeyError DATABASE_URL", auto_mitigate=False, namespace="sre-rag"
+        )
+        cmd = rep["remediation"]["recommended_command"]
+        assert "argocd app rollback" not in cmd
+        assert "kubectl rollout undo deployment/sre-rag-api -n sre-rag" in cmd
+        assert "null" not in cmd.lower()
+        assert "None" not in cmd
+
+    # 2. Shell metacharacters & whitespace identifiers must be sanitized/rejected safely
+    from agent.sre_agent import _select_remediation_plan
+
+    unsafe_plan = _select_remediation_plan(
+        incident_query="CrashLoopBackOff DATABASE_URL",
+        target_namespace="sre-rag; rm -rf /",
+        k8s_status={},
+        suspected_change={
+            "app_name": "api; cat /etc/passwd",
+            "revision": "rev`id`",
+            "previous_revision": "prev$(whoami)|nc",
+            "diff_summary": "DATABASE_URL",
+        },
+        correlation={"correlation_score": 0.9},
+    )
+    unsafe_cmd = unsafe_plan["recommended_command"]
+    for forbidden in (";", "|", "$(", "`", "rm -rf", "whoami", "/etc/passwd"):
+        assert forbidden not in unsafe_cmd
+        assert forbidden not in unsafe_plan["target_resource"]
+
+    whitespace_plan = _select_remediation_plan(
+        incident_query="CrashLoopBackOff DATABASE_URL",
+        target_namespace="   ",
+        k8s_status={},
+        suspected_change={
+            "app_name": "   ",
+            "revision": "   ",
+            "previous_revision": "good-sha-5",
+            "diff_summary": "DATABASE_URL",
+        },
+        correlation={"correlation_score": 0.9},
+    )
+    assert whitespace_plan["target_resource"] == "argocd/sre-rag-api"
+    assert whitespace_plan["recommended_command"] == "argocd app rollback sre-rag-api good-sha-5"

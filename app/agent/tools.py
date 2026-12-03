@@ -117,15 +117,17 @@ async def get_recent_deployments(
     """
     Fetch recent ArgoCD deployment events for the target namespace within window_minutes.
     """
+    clean_ns = (namespace or "").strip() or "default"
+    clean_app = (app_name or "").strip() or None
     try:
         deployments = await argocd_store.list_recent(
-            namespace=namespace or None,
-            app_name=app_name or None,
+            namespace=clean_ns,
+            app_name=clean_app,
             window_minutes=window_minutes,
         )
         return {
-            "namespace": namespace,
-            "app_name": app_name,
+            "namespace": clean_ns,
+            "app_name": clean_app or "",
             "window_minutes": window_minutes,
             "total_found": len(deployments),
             "deployments": deployments,
@@ -133,8 +135,8 @@ async def get_recent_deployments(
     except Exception as e:
         logger.error("get_recent_deployments_tool_failed", error=str(e))
         return {
-            "namespace": namespace,
-            "app_name": app_name,
+            "namespace": clean_ns,
+            "app_name": clean_app or "",
             "window_minutes": window_minutes,
             "total_found": 0,
             "deployments": [],

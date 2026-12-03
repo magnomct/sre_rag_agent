@@ -4,6 +4,7 @@ Correlates incident telemetry against recent ArgoCD deployment events using
 temporal recency decay, ArgoCD health/sync status, and technical SRE token overlap.
 """
 
+import re
 import time
 from typing import Any
 
@@ -39,10 +40,14 @@ def _meaningful_tokens(text: str) -> set[str]:
     return {tok for tok in tokenize_technical(text) if tok not in _STOPWORDS}
 
 
-def _extract_expanded_query_tokens(incident_query: str, k8s_status: dict[str, Any]) -> set[str]:
-    """Build normalized technical query tokens augmented with Kubernetes crash signals."""
+def _extract_query_context(incident_query: str, k8s_status: dict[str, Any]) -> tuple[set[str], str]:
+    """Build expanded query/pod tokens alongside raw lowercase context text for app matching."""
+    pod_name = ""
     base_tokens = _meaningful_tokens(incident_query or "")
     if isinstance(k8s_status, dict):
+        pod_name = str(k8s_status.get("pod") or k8s_status.get("pod_name") or "").strip()
+        if pod_name:
+            base_tokens.update(_meaningful_tokens(pod_name))
         exit_code = k8s_status.get("exit_code")
         if exit_code == 137 or str(exit_code) == "137":
             base_tokens.update({"137", "oomkilled"})
@@ -54,11 +59,12 @@ def _extract_expanded_query_tokens(incident_query: str, k8s_status: dict[str, An
     for tok in base_tokens:
         if tok in _SYMPTOM_EQUIVALENTS:
             expanded.update(_SYMPTOM_EQUIVALENTS[tok])
-    return expanded
+    context_text = f"{incident_query or ''} {pod_name}".strip().lower()
+    return expanded, context_text
 
 
-def _extract_change_tokens(deploy: dict[str, Any]) -> set[str]:
-    """Extract normalized technical tokens from deployment diff summary and changed files."""
+def _extract_diff_tokens(deploy: dict[str, Any]) -> set[str]:
+    """Extract normalized technical tokens from diff_summary, commit_message, and changed_files."""
     raw_files = deploy.get("changed_files")
     if isinstance(raw_files, str):
         files_text = raw_files
@@ -68,15 +74,48 @@ def _extract_change_tokens(deploy: dict[str, Any]) -> set[str]:
         files_text = ""
 
     diff_summary = str(deploy.get("diff_summary") or "").strip()
-    commit_msg = str(deploy.get("commit_message") or "").strip() if not diff_summary else ""
+    commit_msg = str(deploy.get("commit_message") or "").strip()
     combined = f"{diff_summary} {commit_msg} {files_text}".strip()
     return _meaningful_tokens(combined)
+
+
+def _extract_change_tokens(deploy: dict[str, Any]) -> set[str]:
+    """Extract normalized technical tokens from diff, commit message, files, and app_name."""
+    tokens = _extract_diff_tokens(deploy)
+    app_name = str(deploy.get("app_name") or "").strip()
+    if app_name:
+        tokens.update(_meaningful_tokens(app_name))
+    return tokens
+
+
+def _compute_app_affinity(
+    app_name: str, expanded_query: set[str], query_context_text: str
+) -> tuple[bool, list[str]]:
+    """Match deployment app_name against incident query or pod name using boundary-safe checks."""
+    cleaned = app_name.strip().lower()
+    if not cleaned or cleaned in _STOPWORDS:
+        return False, []
+
+    exact_match = False
+    matches: list[str] = []
+    if len(cleaned) >= 3 and re.search(
+        rf"(?<![a-z0-9]){re.escape(cleaned)}(?![a-z0-9])", query_context_text
+    ):
+        exact_match = True
+        matches.append(cleaned)
+
+    app_tokens = _meaningful_tokens(cleaned)
+    for tok in sorted(expanded_query & app_tokens):
+        if tok not in matches:
+            matches.append(tok)
+    return exact_match, matches
 
 
 def _score_deployment(
     deploy: dict[str, Any],
     target_ns: str,
     expanded_query: set[str],
+    query_context_text: str,
     window_seconds: float,
     now: float,
 ) -> dict[str, Any] | None:
@@ -84,8 +123,8 @@ def _score_deployment(
     if not isinstance(deploy, dict):
         return None
 
-    deploy_ns = str(deploy.get("namespace") or "default").strip()
-    if target_ns and deploy_ns != target_ns:
+    deploy_ns = str(deploy.get("namespace") or "").strip() or "default"
+    if deploy_ns != target_ns:
         return None
 
     raw_deployed_at = deploy.get("deployed_at")
@@ -109,16 +148,31 @@ def _score_deployment(
     is_unsynced = bool(sync_status) and sync_status.lower() != "synced"
     status_score = _STATUS_WEIGHT if (is_degraded or is_unsynced) else 0.0
 
-    change_tokens = _extract_change_tokens(deploy)
-    matched_tokens = sorted(expanded_query & change_tokens)
-    overlap_score = min(_OVERLAP_WEIGHT, len(matched_tokens) * 0.15)
+    diff_tokens = _extract_diff_tokens(deploy)
+    diff_matched = sorted(expanded_query & diff_tokens)
+    diff_overlap_score = min(_OVERLAP_WEIGHT, len(diff_matched) * 0.15)
 
-    total_score = round(min(1.0, max(0.0, recency_score + status_score + overlap_score)), 4)
-    # A 0s-old healthy, synced deploy with zero symptom/diff overlap must not trigger a rollback.
-    is_related = total_score >= CORRELATION_THRESHOLD and (status_score > 0.0 or overlap_score > 0.0)
+    app_name_raw = str(deploy.get("app_name") or "").strip()
+    exact_app_match, app_matches = _compute_app_affinity(
+        app_name_raw, expanded_query, query_context_text
+    )
 
-    app_name = deploy.get("app_name") or "unknown"
-    revision = deploy.get("revision") or "unknown"
+    # Reward app_name/pod affinity only when corroborated by abnormal status or diff/commit overlap
+    # so healthy unrelated deploys do not false-trigger on service names in organic traffic alerts.
+    app_bonus = 0.0
+    if app_matches and (status_score > 0.0 or diff_overlap_score > 0.0):
+        app_bonus = 0.15 if exact_app_match else 0.08
+
+    total_score = round(
+        min(1.0, max(0.0, recency_score + status_score + diff_overlap_score + app_bonus)), 4
+    )
+    is_related = (
+        total_score >= CORRELATION_THRESHOLD
+        and (status_score > 0.0 or diff_overlap_score > 0.0)
+    )
+
+    app_name = app_name_raw or "unknown"
+    revision = str(deploy.get("revision") or "").strip() or "unknown"
     age_minutes = round(delta_seconds / 60.0, 1)
     evidence = [
         f"Recent deploy '{app_name}' (rev {revision}) in namespace '{deploy_ns}' {age_minutes}m ago "
@@ -129,14 +183,19 @@ def _score_deployment(
             f"ArgoCD status abnormal: health={health_status or 'Unknown'}, "
             f"sync={sync_status or 'Unknown'} (+{status_score:.2f})"
         )
-    if matched_tokens:
+    if diff_matched:
         evidence.append(
-            f"Technical diff/file overlap [{', '.join(matched_tokens[:5])}] (+{overlap_score:.2f})"
+            f"Technical diff/commit/file overlap [{', '.join(diff_matched[:5])}] (+{diff_overlap_score:.2f})"
+        )
+    if app_bonus > 0.0:
+        evidence.append(
+            f"Target service/pod affinity [{', '.join(app_matches[:3])}] (+{app_bonus:.2f})"
         )
 
     return {
         "deploy": deploy,
         "score": total_score,
+        "exact_app_match": exact_app_match,
         "deployed_ts": deployed_ts,
         "is_related": is_related,
         "evidence": evidence,
@@ -166,13 +225,23 @@ def correlate_changes_to_alert(
 
     now = time.time()
     window_seconds = float(window_minutes) * 60.0
-    target_ns = (namespace or "").strip()
-    expanded_query = _extract_expanded_query_tokens(incident_query, k8s_status or {})
+    target_ns = (namespace or "").strip() or "default"
+    expanded_query, query_context_text = _extract_query_context(incident_query, k8s_status or {})
 
     candidates = [
         scored
         for deploy in deployments
-        if (scored := _score_deployment(deploy, target_ns, expanded_query, window_seconds, now)) is not None
+        if (
+            scored := _score_deployment(
+                deploy,
+                target_ns,
+                expanded_query,
+                query_context_text,
+                window_seconds,
+                now,
+            )
+        )
+        is not None
     ]
 
     if not candidates:
@@ -185,7 +254,12 @@ def correlate_changes_to_alert(
 
     best = max(
         candidates,
-        key=lambda item: (item["is_related"], item["score"], item["deployed_ts"]),
+        key=lambda item: (
+            item["is_related"],
+            item["score"],
+            item["exact_app_match"],
+            item["deployed_ts"],
+        ),
     )
 
     return {
