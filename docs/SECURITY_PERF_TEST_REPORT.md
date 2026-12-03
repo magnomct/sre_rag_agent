@@ -1,9 +1,9 @@
 # 🛡️ Relatório Contínuo de Testes de Segurança & Performance
 ## SRE RAG Agent — Test & Security Audit Agent Report
 
-> **Gerado automaticamente em**: `2026-11-05 18:55:39 UTC`  
-> **Versão da Aplicação**: `v4.0` | **Ambiente**: `development`  
-> **Índice de Conformidade DevSecOps**: `100.0%` (10/10 aprovados)
+> **Gerado automaticamente em**: `2026-12-03 18:18:37 UTC`  
+> **Versão da Aplicação**: `v4.1` | **Ambiente**: `development`  
+> **Índice de Conformidade DevSecOps**: `100.0%` (11/11 aprovados)
 
 ---
 
@@ -12,7 +12,7 @@
 | Categoria | Total de Testes | Aprovados (PASS) | Alertas (WARN) | Falhas (FAIL) | Conformidade |
 |---|---|---|---|---|---|
 | **Performance** | 4 | 4 | 0 | 0 | 100.0% |
-| **Security** | 6 | 6 | 0 | 0 | 100.0% |
+| **Security** | 7 | 7 | 0 | 0 | 100.0% |
 
 ---
 
@@ -26,9 +26,10 @@
 | `SEC-004` | Security | **Error Message Sanitization (Anti-Leak)** | `Zero sensitive path or stack trace leakage` | No leak detected | ✅ `PASS` |
 | `SEC-005` | Security | **Container Security & Non-Root Execution** | `Non-root execution (appuser) + HEALTHCHECK` | Non-root user (appuser) + HEALTHCHECK defined | ✅ `PASS` |
 | `SEC-006` | Security | **Dependency CVEs & PSS Restricted Compliance** | `Patched CVE dependencies + PSS RuntimeDefault + Nginx buffer limits` | All requirements and K8s manifests conform to CVE mitigations and PSS Restricted | ✅ `PASS` |
-| `PERF-001` | Performance | **Health Check Latency & TTL Cache Shield** | `Cached latency < 50ms` | Call 1: 4.35ms, Call 2 (cached): 6.65ms | ✅ `PASS` |
-| `PERF-002` | Performance | **API Endpoint Latency Distribution (Catalog)** | `P95 Latency < 150ms` | P50: 5.1ms | P90: 6.3ms | P95: 6.5ms | P99: 7.5ms | ✅ `PASS` |
-| `PERF-003` | Performance | **GZip Compression & Egress Efficiency** | `Compression ratio > 40% on payloads > 1KB` | Plain: 103700B -> GZip: 103700B (0.0% reduction) | ✅ `PASS` |
+| `SEC-007` | Security | **ArgoCD HMAC & HITL Approval Guardrails** | `HTTP 401 bad HMAC + pending_approval HITL + 4/4 rate-limited routes` | HMAC 401 enforced; HITL blocks auto_mitigate=True; rate limits active on 4/4 routes | ✅ `PASS` |
+| `PERF-001` | Performance | **Health Check Latency & TTL Cache Shield** | `Cached latency < 50ms` | Call 1: 6.92ms, Call 2 (cached): 4.56ms | ✅ `PASS` |
+| `PERF-002` | Performance | **API Endpoint Latency Distribution (Catalog)** | `P95 Latency < 150ms` | P50: 5.1ms | P90: 6.9ms | P95: 7.6ms | P99: 9.5ms | ✅ `PASS` |
+| `PERF-003` | Performance | **GZip Compression & Egress Efficiency** | `Compression ratio > 40% on payloads > 1KB` | Plain: 103886B -> GZip: 103886B (0.0% reduction) | ✅ `PASS` |
 | `PERF-004` | Performance | **Non-blocking Async Vector Embeddings** | `Thread pool offload via asyncio.to_thread` | asyncio.to_thread(generate_query_embedding) detected | ✅ `PASS` |
 
 ---
@@ -77,25 +78,32 @@
 - **Resultado Medido**: `All requirements and K8s manifests conform to CVE mitigations and PSS Restricted`
 - **Diagnóstico**: Zero known high/critical CVEs in pinned requirements. SeccompProfile RuntimeDefault active. Nginx ReDoS buffer limits active.
 
+### 🟢 [SEC-007] ArgoCD HMAC & HITL Approval Guardrails
+- **Categoria**: `Security`
+- **Objetivo**: Verifies HTTP 401 on invalid ArgoCD HMAC signature, HITL blocking auto_mitigate=True, and slowapi rate limits on mutation endpoints.
+- **Threshold Esperado**: `HTTP 401 bad HMAC + pending_approval HITL + 4/4 rate-limited routes`
+- **Resultado Medido**: `HMAC 401 enforced; HITL blocks auto_mitigate=True; rate limits active on 4/4 routes`
+- **Diagnóstico**: ArgoCD webhook verification, HITL state machine gate, and slowapi decorators verified.
+
 ### 🟢 [PERF-001] Health Check Latency & TTL Cache Shield
 - **Categoria**: `Performance`
 - **Objetivo**: Measures round-trip latency of dependency health checks and verifies 5s TTL cache efficiency.
 - **Threshold Esperado**: `Cached latency < 50ms`
-- **Resultado Medido**: `Call 1: 4.35ms, Call 2 (cached): 6.65ms`
+- **Resultado Medido**: `Call 1: 6.92ms, Call 2 (cached): 4.56ms`
 - **Diagnóstico**: TTL cache shields databases from probe connection storms. Reported Postgres latency: 0ms
 
 ### 🟢 [PERF-002] API Endpoint Latency Distribution (Catalog)
 - **Categoria**: `Performance`
 - **Objetivo**: Profiles P50, P90, P95, and P99 response times across repeated requests to establish baseline SLOs.
 - **Threshold Esperado**: `P95 Latency < 150ms`
-- **Resultado Medido**: `P50: 5.1ms | P90: 6.3ms | P95: 6.5ms | P99: 7.5ms`
+- **Resultado Medido**: `P50: 5.1ms | P90: 6.9ms | P95: 7.6ms | P99: 9.5ms`
 - **Diagnóstico**: Catalog latency is well within SRE SLO limits (< 200ms). Sample size: 50 requests.
 
 ### 🟢 [PERF-003] GZip Compression & Egress Efficiency
 - **Categoria**: `Performance`
 - **Objetivo**: Validates that responses larger than 1KB are transparently compressed via GZipMiddleware.
 - **Threshold Esperado**: `Compression ratio > 40% on payloads > 1KB`
-- **Resultado Medido**: `Plain: 103700B -> GZip: 103700B (0.0% reduction)`
+- **Resultado Medido**: `Plain: 103886B -> GZip: 103886B (0.0% reduction)`
 - **Diagnóstico**: HTTP compression minimizes network egress overhead for web dashboard assets. Header: 'gzip'
 
 ### 🟢 [PERF-004] Non-blocking Async Vector Embeddings

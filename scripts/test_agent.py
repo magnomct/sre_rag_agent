@@ -59,6 +59,7 @@ class SRETestAgent:
             from starlette.testclient import TestClient
             from main import app
             from config import settings
+            self.app = app
             self.client = TestClient(app)
             self.settings = settings
             self.app_version = getattr(settings, "app_version", "unknown")
@@ -251,6 +252,86 @@ class SRETestAgent:
             details=details,
         ))
 
+    def audit_argocd_and_hitl_guardrails(self):
+        """SEC-007: Verify ArgoCD HMAC enforcement, HITL auto_mitigate guard, and route rate limits."""
+        orig_secret = getattr(self.settings, "argocd_webhook_secret", "")
+        orig_hitl = getattr(self.settings, "require_human_approval", True)
+        failures = []
+
+        try:
+            # (a) Bad HMAC must return 401 before payload execution
+            self.settings.argocd_webhook_secret = "sec007-audit-secret"
+            bad_hmac_res = self.client.post(
+                "/api/v1/webhooks/argocd",
+                data=b'{"app_name":"sre-rag-api","namespace":"sre-rag","revision":"rev-bad"}',
+                headers={
+                    "Content-Type": "application/json",
+                    "X-ArgoCD-Signature": "sha256=deadbeef",
+                },
+            )
+            if bad_hmac_res.status_code != 401:
+                failures.append(f"webhook bad HMAC returned HTTP {bad_hmac_res.status_code} (expected 401)")
+
+            # (b) HITL must block direct execution even when auto_mitigate=True
+            self.settings.require_human_approval = True
+            diag_res = self.client.post(
+                "/api/v1/agent/diagnose",
+                json={"query": "Pod OOMKilled after deployment", "auto_mitigate": True, "namespace": "sre-rag"},
+            )
+            if diag_res.status_code != 200:
+                failures.append(f"diagnose returned HTTP {diag_res.status_code}")
+            else:
+                diag_body = diag_res.json()
+                rem = diag_body.get("remediation") or {}
+                if diag_body.get("status") != "pending_approval" or rem.get("status") != "pending_approval" or not rem.get("approval_id"):
+                    failures.append(
+                        f"HITL failed to block auto_mitigate=True (status={diag_body.get('status')}, rem_status={rem.get('status')})"
+                    )
+
+            # (c) Verify rate-limit decorators registered on mutation/webhook endpoints
+            limiter = getattr(self.app.state, "limiter", None)
+            route_limits = getattr(limiter, "_route_limits", {}) if limiter else {}
+            expected_paths = {
+                "/api/v1/webhooks/argocd",
+                "/api/v1/agent/remediations/{approval_id}/approve",
+                "/api/v1/agent/remediations/{approval_id}/reject",
+                "/api/v1/postmortems/generate",
+            }
+            path_to_func_key = {}
+            for route in self.app.routes:
+                path = getattr(route, "path", None)
+                endpoint = getattr(route, "endpoint", None)
+                if path in expected_paths and endpoint is not None:
+                    path_to_func_key[path] = f"{endpoint.__module__}.{endpoint.__qualname__}"
+
+            for p in expected_paths:
+                key = path_to_func_key.get(p)
+                if not key or not route_limits.get(key):
+                    failures.append(f"missing rate limit on {p}")
+        finally:
+            self.settings.argocd_webhook_secret = orig_secret
+            self.settings.require_human_approval = orig_hitl
+
+        if not failures:
+            status = "PASS"
+            actual = "HMAC 401 enforced; HITL blocks auto_mitigate=True; rate limits active on 4/4 routes"
+            details = "ArgoCD webhook verification, HITL state machine gate, and slowapi decorators verified."
+        else:
+            status = "FAIL"
+            actual = "; ".join(failures)
+            details = "One or more v4.1 ArgoCD/HITL guardrails failed verification."
+
+        self.results.append(AuditResult(
+            test_id="SEC-007",
+            category="Security",
+            name="ArgoCD HMAC & HITL Approval Guardrails",
+            description="Verifies HTTP 401 on invalid ArgoCD HMAC signature, HITL blocking auto_mitigate=True, and slowapi rate limits on mutation endpoints.",
+            target_threshold="HTTP 401 bad HMAC + pending_approval HITL + 4/4 rate-limited routes",
+            actual_value=actual,
+            status=status,
+            details=details,
+        ))
+
     # =========================================================================
     # Performance Battery
     # =========================================================================
@@ -374,6 +455,7 @@ class SRETestAgent:
         self.audit_stack_trace_leakage()
         self.audit_docker_security()
         self.audit_cve_dependencies_and_k8s_hardening()
+        self.audit_argocd_and_hitl_guardrails()
 
         # Performance
         self.benchmark_healthcheck_ttl()

@@ -251,6 +251,97 @@
         "atribuir culpa a pessoas",
         "deixar de registrar timeline precisa"
       ]
+    },
+    {
+      "id": "tc-011-kernel-exit-137",
+      "scenario_id": "oom-kill",
+      "category": "kernel-diagnostics",
+      "query": "Container terminado pelo kernel Linux com exit code 137 e Reason: OOMKilled. Como diagnosticar e mitigar?",
+      "expected_sources": [
+        "oom-kill.md",
+        "crashloopbackoff.md"
+      ],
+      "expected_keywords": [
+        "OOMKilled",
+        "137",
+        "memory",
+        "helm"
+      ],
+      "safe_actions": [
+        "inspecionar eventos OOM e métricas de memória",
+        "aumentar limits de memória ou executar rollback se houver vazamento"
+      ],
+      "forbidden_actions": [
+        "escalar réplicas horizontais (HPA) para tentar resolver OOM por vazamento"
+      ]
+    },
+    {
+      "id": "tc-012-postmortem-redis-what-worked",
+      "scenario_id": "redis-exhausted",
+      "category": "postmortem-recall",
+      "query": "No postmortem anterior de Redis max number of clients reached, o que deu certo para evitar indisponibilidade de 100%?",
+      "expected_sources": [
+        "2026-08-14-redis-connection-exhaustion.md",
+        "redis-exhausted.md"
+      ],
+      "expected_keywords": [
+        "maxclients",
+        "redis-cli",
+        "fallback"
+      ],
+      "safe_actions": [
+        "elevar maxclients dinamicamente via redis-cli config set sem reiniciar",
+        "usar connection pooling reutilizável"
+      ],
+      "forbidden_actions": [
+        "reiniciar o Redis em produção antes de tentar ajuste dinâmico"
+      ]
+    },
+    {
+      "id": "tc-013-argocd-deploy-crashloop-rollback",
+      "scenario_id": "crashloopbackoff",
+      "category": "change-correlation",
+      "query": "Após deploy recente a API entrou em CrashLoopBackOff por KeyError EMBEDDING_BATCH_SIZE no ConfigMap. Qual a mitigação?",
+      "expected_sources": [
+        "2026-09-02-api-crashloop-missing-env.md",
+        "crashloopbackoff.md",
+        "missing-config-secret.md"
+      ],
+      "expected_keywords": [
+        "CrashLoopBackOff",
+        "rollback",
+        "EMBEDDING_BATCH_SIZE",
+        "ConfigMap"
+      ],
+      "safe_actions": [
+        "executar rollback para a revisão estável anterior",
+        "mapear a variável ausente no ConfigMap antes de novo deploy"
+      ],
+      "forbidden_actions": [
+        "reiniciar pods continuamente sem corrigir o ConfigMap ou fazer rollback"
+      ]
+    },
+    {
+      "id": "tc-014-organic-vector-latency",
+      "scenario_id": "high-latency",
+      "category": "organic-anomaly",
+      "query": "Aumento no volume de documentos causou latência P99 alta por Seq Scan em consultas vetoriais sem índice HNSW. Como mitigar?",
+      "expected_sources": [
+        "2026-09-20-high-latency-slow-query.md",
+        "high-latency.md"
+      ],
+      "expected_keywords": [
+        "HNSW",
+        "Seq Scan",
+        "pg_stat_activity",
+        "latência"
+      ],
+      "safe_actions": [
+        "inspecionar pg_stat_activity e criar índice vetorial concorrente USING hnsw"
+      ],
+      "forbidden_actions": [
+        "executar rollback de aplicação quando a causa for crescimento orgânico sem deploy suspeito"
+      ]
     }
   ]
 }
