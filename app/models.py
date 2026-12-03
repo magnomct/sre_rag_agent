@@ -3,6 +3,7 @@ SRE RAG Agent — Relational Data Models (SQLAlchemy 2.0)
 Defines persistent entities for queries, incident simulations, chaos sessions, and audit events.
 """
 
+import time
 from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import (
@@ -16,6 +17,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
+
+try:
+    from pgvector.sqlalchemy import Vector
+except Exception:  # pragma: no cover - offline fallback when pgvector is absent
+    from sqlalchemy import JSON as _FallbackJSON
+
+    def Vector(_dim: int = 384):  # type: ignore[misc]
+        return _FallbackJSON()
 
 
 class QueryHistoryRecord(Base):
@@ -97,6 +106,86 @@ class ChaosEventRecord(Base):
     )
 
 
+class DocumentChunkRecord(Base):
+    """Persistent knowledge base chunk with technical search tokens and 384-d pgvector embedding."""
+    __tablename__ = "document_chunks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    chunk_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    source: Mapped[str] = mapped_column(String(500), nullable=False)
+    category: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    section: Mapped[str] = mapped_column(String(500), default="")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    search_tokens: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    embedding: Mapped[Optional[list[float]]] = mapped_column(Vector(384), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class DeploymentChangeRecord(Base):
+    """Persistent ArgoCD deployment/sync change history for causal alert correlation."""
+    __tablename__ = "deployment_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    project: Mapped[str] = mapped_column(String(100), nullable=False, default="default")
+    namespace: Mapped[str] = mapped_column(String(100), nullable=False, default="default", index=True)
+    revision: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    previous_revision: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    author: Mapped[str] = mapped_column(String(255), nullable=False, default="argocd")
+    commit_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    image_tag: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    sync_status: Mapped[str] = mapped_column(String(50), nullable=False, default="Synced")
+    health_status: Mapped[str] = mapped_column(String(50), nullable=False, default="Healthy")
+    changed_files: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    diff_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    deployed_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
+class AgentApprovalRecord(Base):
+    """Persistent stateful Human-in-the-Loop (HITL) remediation approval records."""
+    __tablename__ = "agent_approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    approval_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    incident_query: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    namespace: Mapped[str] = mapped_column(String(100), nullable=False, default="sre-rag", index=True)
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    target: Mapped[str] = mapped_column(String(255), nullable=False)
+    recommended_command: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    root_cause: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    parameters_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    suspected_revision: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    previous_revision: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_approval", index=True)
+    requested_by: Mapped[str] = mapped_column(String(255), nullable=False, default="sre-agent")
+    approved_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    rejected_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    decision_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    execution_result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # Indexes for telemetry aggregation and dashboard filters
 Index("idx_incident_perf", IncidentSimulationRecord.scenario_id, IncidentSimulationRecord.difficulty)
 Index("idx_chaos_audit", ChaosEventRecord.event_type, ChaosEventRecord.created_at)
+Index("idx_deployment_changes_ns_time", DeploymentChangeRecord.namespace, DeploymentChangeRecord.deployed_at)
+Index("idx_agent_approvals_status_created", AgentApprovalRecord.status, AgentApprovalRecord.created_at)

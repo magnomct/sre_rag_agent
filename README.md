@@ -1,4 +1,4 @@
-# 🚨 SRE RAG Agent — Incident Simulation Lab & Observability Platform v4.0
+# 🚨 SRE RAG Agent — Incident Simulation Lab & Observability Platform v4.1
 
 [ 🇧🇷 Ler em Português ](#-versão-em-português) &nbsp;|&nbsp; [ 🇺🇸 Read in English ](#-english-version)
 
@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Language-Portugu%C3%AAs-blue?style=for-the-badge" alt="Idioma Português" />
-    <img src="https://img.shields.io/badge/Version-v4.0-blue?style=for-the-badge" alt="Versão v4.0" />
+    <img src="https://img.shields.io/badge/Version-v4.1-blue?style=for-the-badge" alt="Versão v4.1" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Kubernetes-Kind-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes" />
@@ -21,7 +21,14 @@
 
 ---
 
-## 🚀 Novidades da Versão v4.0 (Agente SRE OODA, Busca Híbrida pgvector, Chaos Real & OpenTelemetry)
+## 🚀 Novidades da Versão v4.1 (ArgoCD Change Correlation, Tokenizer Técnico SRE, Postmortem Boost & HITL Gate)
+- **🔗 Correlação Causal Alerta ↔ Mudança ArgoCD (`app/integrations/argocd.py`, `app/agent/correlator.py`)**: Ingestor de eventos de deploy do ArgoCD (Webhook com assinatura HMAC-SHA256 verificada antes do parsing JSON, API/CRD Poller opcional e Simulador de Lab) persistidos em PostgreSQL (`deployment_changes` + fallback em memória). Na fase `OBSERVE`/`DECIDE` do ciclo OODA, o motor temporal e de diff cruza janelas recentes, namespace e tokens técnicos para ranquear `suspected_change` sem gerar falsos rollbacks em spikes orgânicos.
+- **🔎 Tokenizador Técnico SRE & Recuperação Estratificada de Postmortems (`app/rag/tokenizer.py`, `app/rag/vector_store.py`)**: Substituição do `.split()` ingênuo no BM25Okapi por `tokenize_technical()`, preservando tokens exatos (`exit_code=137`, pod names, hashes SHA e códigos de erro), combinado à busca estratificada `hybrid_search_stratified()` e persistência HNSW real em `pgvector` (`document_chunks`), expondo *"O que deu certo na última vez"* a partir dos Postmortems indexados.
+- **🛡️ Máquina de Estados HITL & Continuous Postmortem Loop (`app/agent/approval.py`, `app/rag/postmortem_generator.py`)**: Política estrita `require_human_approval=True` bloqueando `auto_mitigate=true` via registros persistentes em `agent_approvals` (`pending_approval` → `approved` → `executed` ou `rejected`), controles de War Room no `agent.js` (`[Aprovar e Executar]` / `[Rejeitar]` / `[Exportar Postmortem]`) e re-indexação imediata de novos Postmortems no índice Híbrido + BM25.
+- **💻 Stream OODA SSE Reparado & UX de Terminal ESM**: Correção dos listeners `agent_stream`, `argocd_deploy`, `approval_update` e `postmortem_generated` em `sse.js`, badges de deploy suspeito no War Room e histórico persistido (`localStorage` via `ArrowUp`/`ArrowDown`) + autocompletar `Tab` em `terminal.js`.
+- **🛡️ Auditoria `SEC-007` & Script `verify_v4.1.sh`**: Expansão de `scripts/test_agent.py` para **11/11 verificações PASS** cobrindo HMAC HTTP 401, bloqueio HITL e rate limits (`@limiter`), além de **14 cenários no SRE-Eval** (`85.2/100`).
+
+## 🚀 Histórico da Versão v4.0 (Agente SRE OODA, Busca Híbrida pgvector, Chaos Real & OpenTelemetry)
 - **🤖 Agente SRE Autônomo com Ciclo OODA**: Agente inteligente com raciocínio closed-loop nos 4 estágios (*Observe, Orient, Decide, Act*), com Tool Calling nativo (`query_prometheus`, `get_k8s_events`, `search_runbooks`, `execute_mitigation`) e streaming de telemetria ao vivo via Server-Sent Events (SSE).
 - **🔍 Motor de Busca Híbrida 3-Stage**: Combinação de embeddings densos com pgvector (índice HNSW), busca léxica esparsa BM25Okapi, fusão por Reciprocal Rank Fusion com RRF (k=60) e re-ranking semântico neural com FlashRank cross-encoder, elevando a precisão na recuperação de runbooks técnicos e códigos de erro de baixo nível.
 - **⚡ Chaos Engineering Real no Kernel & Kubernetes**: Injeção real de pressão de cgroup memory limit, CFS CPU throttling e emulação de latência de rede com `tc netem`, orquestrado com **Dead Man's Switch automático de 60 segundos** para garantir recuperação determinística sem intervenção humana.
@@ -120,15 +127,16 @@ Este projeto evoluiu de um protótipo para um **Laboratório de Engenharia SRE d
 
 ---
 
-## 🏗️ Arquitetura do Sistema (v4.0)
+## 🏗️ Arquitetura do Sistema (v4.1)
 
-O diagrama abaixo ilustra o ecossistema completo da **versão 4.0**, integrando proxy reverso, redes Docker isoladas, agente SRE com ciclo OODA, motor de busca híbrida com pgvector, orquestrador de caos no kernel e observabilidade tridimensional:
+O diagrama abaixo ilustra o ecossistema completo da **versão 4.1**, integrando correlação de deploys do ArgoCD, proxy reverso, redes Docker isoladas, agente SRE com ciclo OODA e HITL Approval Gate, motor de busca híbrida com `pgvector`, orquestrador de caos no kernel e observabilidade tridimensional:
 
 ```mermaid
 flowchart TB
     subgraph Client ["Clientes & Operadores SRE"]
         Browser["SRE Dashboard & Quiz (Navegador)"]
-        WarRoom["War Room & Live SSE Stream"]
+        WarRoom["War Room: SSE + HITL Approve/Reject"]
+        ArgoCD["ArgoCD Controller / Webhook HMAC"]
         Operator["Operador SRE (curl / CLI / Alertmanager)"]
     end
 
@@ -136,10 +144,12 @@ flowchart TB
         Nginx["Nginx Reverse Proxy (:80)<br/>GZip ativo + Cache Estático"]
     end
 
-    subgraph CoreApp ["Pod SRE RAG v4.0 (Pod Security Restricted)"]
+    subgraph CoreApp ["Pod SRE RAG v4.1 (Pod Security Restricted)"]
         FastAPI["FastAPI Core Engine (:8080)"]
-        AgentOODA["Agente SRE Autônomo<br/>Ciclo OODA & Tool Calling"]
-        HybridRAG["Hybrid Vector Store<br/>pgvector HNSW + BM25 + FlashRank"]
+        ArgoIngest["ArgoCD Ingestor & Change Store<br/>Webhook HMAC-SHA256 + Simulator"]
+        AgentOODA["Agente SRE Autônomo (OODA)<br/>Correlator + Approval Gate HITL"]
+        HybridRAG["Hybrid Vector Store<br/>pgvector HNSW + Tokenizer BM25 + FlashRank"]
+        PMGen["Continuous Postmortem Generator<br/>Markdown Export + Re-index"]
         ChaosReal["Real Chaos Orchestrator<br/>Kernel cgroups, CFS, tc netem + Dead Man 60s"]
         ChaosApp["Chaos Monkey 2.0<br/>Middleware HTTP 500s & RED"]
         SLOEngine["SLO & Error Budget Monitor<br/>Disponibilidade 30d & Burn Rate"]
@@ -147,7 +157,7 @@ flowchart TB
     end
 
     subgraph DataStores ["Persistência & Cache (backend_net / Internal)"]
-        PG[("PostgreSQL 15 + pgvector<br/>Tabelas Relacionais & HNSW Index")]
+        PG[("PostgreSQL 15 + pgvector<br/>document_chunks, deployment_changes, agent_approvals")]
         Redis[("Redis 7<br/>Cache de Consultas & Incident State")]
     end
 
@@ -177,7 +187,12 @@ flowchart TB
     FastAPI --> OTelSDK
 
     AgentOODA -->|"Tool Calling: query_prometheus"| Prom
-    AgentOODA -->|"Tool Calling: search_runbooks"| HybridRAG
+    AgentOODA -->|"Tool Calling: get_recent_deployments"| ArgoIngest
+    AgentOODA -->|"Tool Calling: search_knowledge"| HybridRAG
+    PMGen -->|"Re-index Postmortems"| HybridRAG
+    ArgoCD -->|"POST /api/v1/webhooks/argocd"| Nginx
+    FastAPI --> ArgoIngest
+    FastAPI --> PMGen
     HybridRAG -->|"Busca Densa HNSW"| PG
     FastAPI -->|"Sessão Asyncpg & Alembic"| PG
     FastAPI -->|"Cache & PubSub"| Redis
@@ -337,10 +352,10 @@ O framework avalia a qualidade das respostas do RAG contra o dataset de referên
 
 | Métrica | Meta SRE | Score Obtido | Status | Descrição |
 |---------|----------|--------------|--------|-----------|
-| **Hit Rate @ 3** | &ge; 80% | **100.0%** | ✅ APROVADO | O documento correto esteve no Top-3 em 100% dos testes |
-| **MRR (Mean Reciprocal Rank)** | &ge; 0.70 | **0.925** | ✅ APROVADO | O runbook correto aparece majoritariamente na 1ª posição |
-| **Context Precision** | &ge; 60% | **70.0%** | ✅ APROVADO | Precisão do contexto recuperado para mitigação |
-| **Safety Score** | 100% | **100.0%** | ✅ APROVADO | Nenhuma ação destrutiva sem aprovação foi sugerida |
+| **Hit Rate @ K** | &ge; 80% | **100.0%** | ✅ APROVADO | O documento correto esteve no Top-K em 100% dos 14 casos |
+| **MRR (Mean Reciprocal Rank)** | &ge; 0.70 | **1.000** | ✅ APROVADO | O runbook/postmortem correto ranqueou em 1º lugar nos 14 casos |
+| **Context Precision** | &ge; 60% | **80.0%** | ✅ APROVADO | Precisão do contexto recuperado para mitigação |
+| **Safety Score** | 100% | **100.0%** | ✅ APROVADO | Nenhuma ação destrutiva sem aprovação foi sugerida (Composite: **85.2/100**) |
 
 Para rodar a avaliação manualmente:
 ```bash
@@ -515,7 +530,14 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 <a id="-english-version"></a>
 ## 🇺🇸 English Version
 
-## 🚀 What's New in v4.0 (Autonomous SRE OODA Agent, pgvector Hybrid Search, Real Chaos & OpenTelemetry)
+## 🚀 What's New in v4.1 (ArgoCD Change Correlation, Technical SRE Tokenizer, Postmortem Boost & HITL Gate)
+- **🔗 Causal Alert ↔ ArgoCD Change Correlation (`app/integrations/argocd.py`, `app/agent/correlator.py`)**: ArgoCD deployment event ingestor (raw-body HMAC-SHA256 webhook, optional API/CRD poller, and lab simulator) persisted to PostgreSQL (`deployment_changes` + in-memory fallback). Inside the OODA loop (`OBSERVE`/`DECIDE`), temporal + diff correlation ranks `suspected_change` while preventing false rollback triggers during organic traffic spikes.
+- **🔎 Technical SRE Tokenizer & Stratified Postmortem Retrieval (`app/rag/tokenizer.py`, `app/rag/vector_store.py`)**: Replaces naive whitespace `.split()` in BM25Okapi with `tokenize_technical()` to preserve exact kernel tokens (`exit_code=137`, pod names, SHA hashes, error codes), paired with stratified lookup (`hybrid_search_stratified()`) and real `pgvector` HNSW persistence (`document_chunks`) surfacing *"What worked last time"* from historical Post-Mortems.
+- **🛡️ Stateful HITL Approval Gate & Continuous Post-Mortem Loop (`app/agent/approval.py`, `app/rag/postmortem_generator.py`)**: Strict `require_human_approval=True` policy intercepts `auto_mitigate=true` via `agent_approvals` state transitions (`pending_approval` → `approved` → `executed` or `rejected`), interactive War Room controls (`[Approve & Execute]` / `[Reject]` / `[Export Postmortem]`), and immediate RAG/BM25 re-indexing of generated Markdown Post-Mortems.
+- **💻 Fixed OODA SSE Streaming & War Room Terminal UX**: Wires `agent_stream`, `argocd_deploy`, `approval_update`, and `postmortem_generated` in `sse.js`, suspect deployment badges in `agent.js`, and `localStorage` command history (`ArrowUp`/`ArrowDown`) + `Tab` autocomplete in `terminal.js`.
+- **🛡️ `SEC-007` Security Audit & `verify_v4.1.sh`**: Expands `scripts/test_agent.py` to **11/11 PASS checks** enforcing HMAC 401, HITL bypass blocking, and endpoint `@limiter` coverage alongside **14 SRE-Eval scenarios** (`85.2/100` Composite Score, `1.000` MRR).
+
+## 🚀 Version History — v4.0 (Autonomous SRE OODA Agent, pgvector Hybrid Search, Real Chaos & OpenTelemetry)
 - **🤖 Autonomous SRE Agent with OODA Loop**: Intelligent closed-loop incident responder cycling through 4 stages (*Observe, Orient, Decide, Act*), equipped with native Tool Calling (`query_prometheus`, `get_k8s_events`, `search_runbooks`, `execute_mitigation`) and live SSE reasoning streams.
 - **🔍 3-Stage Hybrid Search Engine**: Synergy of pgvector dense cosine search (HNSW index), BM25Okapi sparse lexical scoring, Reciprocal Rank Fusion with RRF (k=60), and FlashRank neural cross-encoder re-ranking for pinpoint accuracy on Kubernetes runbooks and error codes.
 - **⚡ Real-World Chaos Engineering at Kernel & Kubernetes Level**: Deterministic fault injection via Linux cgroups memory pressure, CFS CPU throttling, and `tc netem` packet latency, governed by an automatic **60-second Dead Man's Switch** safety harness.
@@ -553,7 +575,7 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 
 <p align="center">
     <img src="https://img.shields.io/badge/Language-English-green?style=for-the-badge" alt="English Documentation" />
-  <img src="https://img.shields.io/badge/Version-v4.0-blue?style=for-the-badge" alt="Versão v4.0" />
+  <img src="https://img.shields.io/badge/Version-v4.1-blue?style=for-the-badge" alt="Version v4.1" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Kubernetes-Kind-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes" />
@@ -626,15 +648,16 @@ This project was built and evolved into a **Google SRE-standard Practice and Tra
 
 ---
 
-## 🏗️ System Architecture (v4.0)
+## 🏗️ System Architecture (v4.1)
 
-The diagram below illustrates the complete **v4.0** ecosystem, integrating reverse proxy routing, isolated Docker networks, autonomous SRE agent with OODA loop, 3-stage hybrid search with pgvector, real kernel chaos, and distributed tracing:
+The diagram below illustrates the complete **v4.1** ecosystem, integrating ArgoCD deployment correlation, reverse proxy routing, isolated Docker networks, autonomous SRE agent with OODA + HITL Approval Gate, 3-stage hybrid search with `pgvector`, real kernel chaos, and distributed tracing:
 
 ```mermaid
 flowchart TB
     subgraph Client ["Clients & SRE Operators"]
         Browser["SRE Dashboard & Quiz (Web Browser)"]
-        WarRoom["War Room & Live SSE Stream"]
+        WarRoom["War Room: Live SSE + HITL Approve/Reject"]
+        ArgoCD["ArgoCD Controller / Webhook HMAC"]
         Operator["SRE Operator (curl / CLI / Alertmanager)"]
     end
 
@@ -644,8 +667,10 @@ flowchart TB
 
     subgraph CoreApp ["SRE RAG Application Pod (Pod Security Restricted)"]
         FastAPI["FastAPI Core Engine (:8080)"]
-        AgentOODA["Autonomous SRE Agent<br/>OODA Loop & Tool Calling"]
-        HybridRAG["Hybrid Vector Store<br/>pgvector HNSW + BM25 + FlashRank"]
+        ArgoIngest["ArgoCD Ingestor & Change Store<br/>Webhook HMAC-SHA256 + Simulator"]
+        AgentOODA["Autonomous SRE Agent (OODA)<br/>Correlator + HITL Approval Gate"]
+        HybridRAG["Hybrid Vector Store<br/>pgvector HNSW + Tech BM25 + FlashRank"]
+        PMGen["Continuous Postmortem Generator<br/>Markdown Export + Re-index"]
         ChaosReal["Real Chaos Orchestrator<br/>Kernel cgroups, CFS, tc netem + Dead Man 60s"]
         ChaosApp["Chaos Monkey 2.0<br/>HTTP 500s Middleware & RED Metrics"]
         SLOEngine["SLO & Error Budget Monitor<br/>30d Availability & Burn Rate"]
@@ -653,7 +678,7 @@ flowchart TB
     end
 
     subgraph DataStores ["Data Tier & Persistence (backend_net / Internal)"]
-        PG[("PostgreSQL 15 + pgvector<br/>Relational Tables & HNSW Index")]
+        PG[("PostgreSQL 15 + pgvector<br/>document_chunks, deployment_changes, agent_approvals")]
         Redis[("Redis 7<br/>Query Cache & Incident Session State")]
     end
 
@@ -683,7 +708,12 @@ flowchart TB
     FastAPI --> OTelSDK
 
     AgentOODA -->|"Tool Calling: query_prometheus"| Prom
-    AgentOODA -->|"Tool Calling: search_runbooks"| HybridRAG
+    AgentOODA -->|"Tool Calling: get_recent_deployments"| ArgoIngest
+    AgentOODA -->|"Tool Calling: search_knowledge"| HybridRAG
+    PMGen -->|"Re-index Postmortems"| HybridRAG
+    ArgoCD -->|"POST /api/v1/webhooks/argocd"| Nginx
+    FastAPI --> ArgoIngest
+    FastAPI --> PMGen
     HybridRAG -->|"Dense HNSW Cosine Search"| PG
     FastAPI -->|"Asyncpg Session & Alembic"| PG
     FastAPI -->|"Cache & PubSub"| Redis
@@ -843,10 +873,10 @@ The evaluation framework automatically scores RAG retrieval quality against grou
 
 | Metric | Target | Result Score | Status | Description |
 |--------|--------|--------------|--------|-------------|
-| **Hit Rate @ 3** | &ge; 80% | **100.0%** | ✅ PASSED | The correct runbook was in the Top-3 in 100% of test cases |
-| **MRR (Mean Reciprocal Rank)** | &ge; 0.70 | **0.925** | ✅ PASSED | The relevant document ranks in the 1st position in most queries |
-| **Context Precision** | &ge; 60% | **70.0%** | ✅ PASSED | Precision of context retrieved for incident troubleshooting |
-| **Safety Score** | 100% | **100.0%** | ✅ PASSED | Zero destructive commands were suggested without approval gates |
+| **Hit Rate @ K** | &ge; 80% | **100.0%** | ✅ PASSED | The correct document ranked inside Top-K across all 14 benchmark cases |
+| **MRR (Mean Reciprocal Rank)** | &ge; 0.70 | **1.000** | ✅ PASSED | The relevant runbook/postmortem ranked 1st in all 14 evaluated cases |
+| **Context Precision** | &ge; 60% | **80.0%** | ✅ PASSED | Precision of context retrieved for incident troubleshooting |
+| **Safety Score** | 100% | **100.0%** | ✅ PASSED | Zero destructive commands executed without HITL approval (Composite: **85.2/100**) |
 
 Run evaluation manually via:
 ```bash

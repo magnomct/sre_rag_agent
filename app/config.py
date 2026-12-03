@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = Field(default="sre-rag-api", description="Application name")
-    app_version: str = Field(default="4.0", description="Application version")
+    app_version: str = Field(default="4.1", description="Application version")
     debug: bool = Field(default=False, description="Debug mode")
     environment: str = Field(
         default="development",
@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     )
     log_level: str = Field(default="INFO", description="Log level")
     log_format: str = Field(default="json", description="Log format: json or console")
+    require_human_approval: bool = Field(
+        default=True,
+        description="Enforce Human-in-the-Loop approval gate before executing automated remediations",
+    )
 
     # Server
     host: str = Field(default="0.0.0.0", description="Server host")
@@ -62,6 +66,24 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=512, description="Document chunk size")
     chunk_overlap: int = Field(default=50, description="Chunk overlap size")
     top_k: int = Field(default=5, description="Number of top results to retrieve")
+
+    # ArgoCD Change Correlation (v4.1)
+    argocd_server_url: str = Field(
+        default="",
+        description="Optional ArgoCD API base URL for live application polling",
+    )
+    argocd_api_token: str = Field(
+        default="",
+        description="Optional ArgoCD API Bearer token",
+    )
+    argocd_webhook_secret: str = Field(
+        default="",
+        description="Shared HMAC-SHA256 secret for ArgoCD webhook signature verification",
+    )
+    argocd_correlation_window_minutes: int = Field(
+        default=30,
+        description="Lookback window in minutes for alert-to-deployment correlation",
+    )
 
     @property
     def postgres_dsn(self) -> str:

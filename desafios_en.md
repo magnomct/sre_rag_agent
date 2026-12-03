@@ -166,3 +166,19 @@ This document tracks the complications, architecture decisions, and challenges o
   - **Orphan Attack Surface Elimination:** Cleanly excised `langchain`, `langchain-community`, and `pypdf` from requirements and runtime environments, mitigating 100% of associated transitive vulnerabilities while preserving the lean native RAG engine.
   - **Helm Chart & Reverse Proxy Hardening:** Injected `seccompProfile: { type: RuntimeDefault }` into `helm/sre-rag/templates/api-deployment.yaml` ensuring strict Pod Security Standards Restricted compliance, and configured `large_client_header_buffers 4 8k;` in `docker/nginx.conf` to reject ReDoS attack vectors at the perimeter.
   - **Continuous DevSecOps Automation (`SEC-006`):** Authored automated test `audit_cve_dependencies_and_k8s_hardening()` in `scripts/test_agent.py`, certifying zero known CVEs across pinned dependencies and publishing updated evidence to `docs/SECURITY_PERF_TEST_REPORT.md`.
+
+## 22. Lexical Dilution in BM25 and False-Positive Alert ↔ ArgoCD Correlation (v4.1)
+- **The Problem:**
+  1. *Loss of Exact SRE Tokens in BM25Okapi:* Naive `.lower().split()` tokenization mangled critical kernel and Kubernetes identifiers such as `exit_code=137`, `CrashLoopBackOff`, hyphenated pod names, and ArgoCD/Git revision hashes. Meanwhile, historical post-mortems competed undifferentiated with long runbooks without surfacing *"What worked last time"*.
+  2. *False Rollback Triggers on Organic Spikes:* Naively matching alerts against recent ArgoCD deployments risked blaming stale changes, healthy unrelated apps in the same namespace, or organic traffic/database growth for sudden anomalies.
+- **The Solution:**
+  - **Technical SRE Tokenizer (`app/rag/tokenizer.py`):** Built `tokenize_technical()` preserving composite tokens (`exit_code=137`, kebab/snake-case identifiers, SHA hashes) alongside normalized sub-tokens, paired with `hybrid_search_stratified()` and PostgreSQL `pgvector` HNSW `document_chunks` persistence.
+  - **Multi-Factor Causal Correlator (`app/agent/correlator.py`):** Weighted scoring across temporal recency, strict namespace isolation, app-name affinity, `Degraded` health status, and diff/commit lexical matching — blocking unsafe rollback plans below threshold `0.45` or when `previous_revision` equals the current revision / is absent.
+
+## 23. Mandatory HITL Safeguards, Fixed OODA SSE Stream & War Room Terminal Event Race (v4.1)
+- **The Problem:**
+  1. *Unchecked `auto_mitigate=true` & Blind War Room UI:* Allowing `auto_mitigate=true` without persistent state enforcement created an automated blast-radius risk in production, while `app/static/js/modules/sse.js` lacked an `agent_stream` listener for live OODA step cards.
+  2. *Browser Event Ordering on `#terminal-input`:* The legacy inline `onkeydown="handleTerminalInput(event)"` handler in `dashboard.js` synchronously cleared `inputEl.value = ''` on `Enter`, starving a standard bubble-phase ESM history listener of the submitted command.
+- **The Solution:**
+  - **Stateful HITL Gate & Continuous Post-Mortem Loop (`app/agent/approval.py`, `app/rag/postmortem_generator.py`):** Enforces `require_human_approval=True` (and mandatory gating in production) creating auditable `agent_approvals` records, XSS-escaped Approve/Reject/Export Post-Mortem controls in `agent.js`, instant RAG/BM25 re-indexing on export, and automated `SEC-007` verification (**11/11 PASS**).
+  - **Capture-Phase Terminal History & Full SSE Dispatch (`terminal.js`, `sse.js`):** Attached a capture-phase `keydown` listener (`true`) recording `localStorage` history (`ArrowUp`/`ArrowDown`) and `Tab` completion before `dashboard.js` clears the input, and wired `agent_stream`, `argocd_deploy`, `approval_update`, and `postmortem_generated` SSE events.

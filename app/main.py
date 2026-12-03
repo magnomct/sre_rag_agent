@@ -12,11 +12,12 @@ import sys
 import logging
 import structlog
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, Response, HTTPException
+from fastapi import Body, FastAPI, Request, Response, HTTPException
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from fastapi.middleware.gzip import GZipMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -42,8 +43,20 @@ from metrics import (
 )
 from healthcheck import health_checker
 from rag.engine import rag_engine
+from rag.postmortem_generator import generate_and_index_postmortem
+from rag.vector_store import hybrid_vector_store
 from incidents import simulation_engine, SCENARIOS
 from chaos import chaos_manager
+from agent.approval import (
+    ApprovalNotFoundError,
+    ConflictError,
+    approval_gate,
+)
+from integrations.argocd import (
+    ArgoCDSimulateDeployRequest,
+    ArgoCDWebhookPayload,
+    argocd_store,
+)
 
 # ============================================================
 # Templates & Static Files Setup (Robust Path Resolution)
@@ -845,15 +858,165 @@ async def delete_history(item_id: int):
 # ============================================================
 # SRE Autonomous OODA Agent (v4.0)
 # ============================================================
+class ApproveRemediationRequest(BaseModel):
+    approver: str = Field(..., min_length=1)
+    note: str = Field(default="")
+
+    @field_validator("approver", mode="after")
+    @classmethod
+    def _strip_approver(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("approver must not be empty")
+        return cleaned
+
+
+class RejectRemediationRequest(BaseModel):
+    approver: str = Field(..., min_length=1)
+    reason: str = Field(default="")
+    note: str = Field(default="")
+
+    @field_validator("approver", mode="after")
+    @classmethod
+    def _strip_approver(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("approver must not be empty")
+        return cleaned
+
+
+class PostmortemGenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    scenario_id: str = Field(default="incident")
+    title: str = Field(..., min_length=1)
+    root_cause: str = Field(..., min_length=1)
+    action_taken: str = Field(..., min_length=1)
+    mttr_seconds: float = Field(default=0.0, ge=0.0)
+    severity: str = Field(default="SEV-2")
+    author: str = Field(default="SRE Autonomous Agent")
+    namespace: str = Field(default="sre-rag")
+    summary: Optional[str] = Field(default=None)
+    impact: Optional[str] = Field(default=None)
+    timeline: Optional[list[dict]] = Field(default=None)
+    what_worked: Optional[list[str] | str] = Field(default=None)
+    what_went_wrong: Optional[list[str] | str] = Field(default=None)
+    action_items: Optional[list[dict] | list[str]] = Field(default=None)
+    lessons_learned: Optional[str] = Field(default=None)
+    slug: Optional[str] = Field(default=None)
+    filename: Optional[str] = Field(default=None)
+    write_to_disk: bool = Field(default=False)
+
+    @field_validator("title", "root_cause", "action_taken", mode="after")
+    @classmethod
+    def _strip_required_fields(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("must not be empty")
+        return cleaned
+
+
 @app.post("/api/v1/agent/diagnose", tags=["Agent"])
 async def agent_diagnose(request: Request, body: dict):
     """
     Trigger autonomous SRE Agent OODA investigation with live SSE streaming.
     """
     query = body.get("query", "Investigate active cluster health and anomalies")
-    auto_mitigate = body.get("auto_mitigate", False)
-    report = await sre_agent.run_ooda_investigation(query, auto_mitigate=auto_mitigate)
+    auto_mitigate = bool(body.get("auto_mitigate", False))
+    namespace = body.get("namespace", "sre-rag") or "sre-rag"
+    report = await sre_agent.run_ooda_investigation(
+        query, auto_mitigate=auto_mitigate, namespace=namespace
+    )
     return report
+
+
+@app.get("/api/v1/agent/remediations", tags=["Agent"])
+async def list_agent_remediations(
+    request: Request,
+    status: Optional[str] = None,
+):
+    """List HITL remediation approval requests, optionally filtered by status."""
+    remediations = await approval_gate.list_remediations(status=status)
+    return {"remediations": remediations, "total": len(remediations)}
+
+
+@app.post("/api/v1/agent/remediations/{approval_id}/approve", tags=["Agent"])
+@limiter.shared_limit("30/minute", scope="agent_remediation_approve")
+async def approve_agent_remediation(
+    request: Request,
+    approval_id: str,
+    body: ApproveRemediationRequest,
+):
+    """Approve and execute a pending remediation request from the HITL gate."""
+    try:
+        return await approval_gate.approve(
+            approval_id=approval_id,
+            approver=body.approver,
+            note=body.note,
+        )
+    except ApprovalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.post("/api/v1/agent/remediations/{approval_id}/reject", tags=["Agent"])
+@limiter.shared_limit("30/minute", scope="agent_remediation_reject")
+async def reject_agent_remediation(
+    request: Request,
+    approval_id: str,
+    body: RejectRemediationRequest,
+):
+    """Reject a pending remediation request without executing cluster actions."""
+    try:
+        return await approval_gate.reject(
+            approval_id=approval_id,
+            approver=body.approver,
+            reason=body.reason or body.note,
+        )
+    except ApprovalNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.post("/api/v1/postmortems/generate", status_code=201, tags=["Postmortems"])
+@limiter.limit("20/minute")
+async def generate_postmortem_endpoint(
+    request: Request,
+    body: PostmortemGenerateRequest,
+):
+    """Generate a blameless Markdown post-mortem and re-index it into Hybrid RAG."""
+    try:
+        result = await asyncio.to_thread(
+            generate_and_index_postmortem, body.model_dump()
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    try:
+        await hybrid_vector_store.sync_chunks_to_pgvector()
+    except Exception as exc:
+        logger.debug("postmortem_pgvector_sync_skipped", error=str(exc))
+
+    try:
+        await broadcaster.publish(
+            "postmortem_generated",
+            {
+                "title": result["title"],
+                "scenario_id": result["scenario_id"],
+                "filename": result["filename"],
+                "reindexed_chunks": result["reindexed_chunks"],
+            },
+        )
+    except Exception as exc:
+        logger.debug("postmortem_sse_publish_skipped", error=str(exc))
+
+    return result
 
 
 # ============================================================
@@ -905,3 +1068,64 @@ async def get_error_budget_status(request: Request):
         "status": "healthy" if budget_consumed < 50 else ("warning" if budget_consumed < 80 else "critical"),
         "active_chaos_count": total_injections,
     }
+
+
+# ============================================================
+# ArgoCD Deployment Change Ingestion & Lab Simulator (v4.1)
+# ============================================================
+@app.post("/api/v1/webhooks/argocd", status_code=202, tags=["ArgoCD"])
+@limiter.limit("60/minute")
+async def argocd_webhook(request: Request):
+    """
+    Receive ArgoCD sync/deployment webhook events with raw-bytes HMAC-SHA256
+    verification before JSON schema parsing.
+    """
+    raw_body = await request.body()
+    signature_header = request.headers.get("X-ArgoCD-Signature", "")
+    if not argocd_store.verify_hmac_signature(raw_body, signature_header):
+        raise HTTPException(status_code=401, detail="Invalid or missing ArgoCD webhook signature")
+
+    try:
+        payload = ArgoCDWebhookPayload.model_validate_json(raw_body)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors()))
+
+    event = await argocd_store.record_event(payload)
+    return {"status": "accepted", **event}
+
+
+@app.get("/api/v1/argocd/deployments", tags=["ArgoCD"])
+async def list_argocd_deployments(
+    request: Request,
+    namespace: Optional[str] = None,
+    app_name: Optional[str] = None,
+    window_minutes: int = 60,
+):
+    """List recent ArgoCD deployment events within the correlation window."""
+    deployments = await argocd_store.list_recent(
+        namespace=namespace,
+        app_name=app_name,
+        window_minutes=window_minutes,
+    )
+    return {
+        "deployments": deployments,
+        "count": len(deployments),
+        "namespace": namespace,
+        "app_name": app_name,
+        "window_minutes": window_minutes,
+    }
+
+
+@app.post("/api/v1/argocd/simulate-deploy", tags=["ArgoCD"])
+@limiter.limit("30/minute")
+async def simulate_argocd_deploy(
+    request: Request,
+    body: Optional[ArgoCDSimulateDeployRequest] = Body(default=None),
+):
+    """Emit a realistic bad-deploy event for War Room correlation labs."""
+    try:
+        payload = argocd_store.build_simulated_deploy(body)
+        event = await argocd_store.record_event(payload)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors()))
+    return {"status": "simulated", **event}

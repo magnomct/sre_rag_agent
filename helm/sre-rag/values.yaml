@@ -45,17 +45,7 @@ api:
       initialDelaySeconds: 15
       periodSeconds: 10
       failureThreshold: 3
-
-# -- Ingress Settings
-ingress:
-  enabled: true
-  host: api.srelab.local
-  tls: true
-  certManagerIssuer: "letsencrypt-prod"
-  annotations: {}
-    # nginx.ingress.kubernetes.io/proxy-body-size: "8m"
-
-  probes:
+    readiness:
       path: /ready
       port: 8080
       initialDelaySeconds: 5
@@ -80,6 +70,15 @@ ingress:
     prometheus.io/scrape: "true"
     prometheus.io/port: "8080"
     prometheus.io/path: "/metrics"
+
+# -- Ingress Settings
+ingress:
+  enabled: true
+  host: api.srelab.local
+  tls: true
+  certManagerIssuer: "letsencrypt-prod"
+  annotations: {}
+    # nginx.ingress.kubernetes.io/proxy-body-size: "8m"
 
 # ----- PostgreSQL -----
 postgresql:

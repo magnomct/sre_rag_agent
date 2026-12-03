@@ -1,16 +1,23 @@
-# SRE RAG Agent — Autonomous SRE Platform & Incident Simulation Lab (v4.0)
+# SRE RAG Agent — Autonomous SRE Platform & Incident Simulation Lab (v4.1)
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/carlosmagnogcs/sre-rag-api)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
-[![Version](https://img.shields.io/badge/version-4.0.0-blue)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
+[![Version](https://img.shields.io/badge/version-4.1.0-blue)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
 [![Image Size](https://img.shields.io/badge/image%20size-387%20MB%20(compressed)%20%2F%20~1.4%20GB-brightgreen)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
 [![Well-Architected](https://img.shields.io/badge/Well--Architected-9.65%2F10-purple)](https://github.com/magnomct/sre_rag_agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**SRE RAG Agent v4.0** is an enterprise-grade autonomous Site Reliability Engineering (SRE) simulation platform and knowledge-retrieval engine. Designed for cloud-native reliability engineers, DevOps professionals, and platform teams, it unifies an autonomous **OODA decision agent** (*Observe, Orient, Decide, Act*), **3-stage hybrid search with pgvector**, **real kernel-level chaos engineering**, and **OpenTelemetry 3D observability**.
+**SRE RAG Agent v4.1** extends the autonomous SRE platform with **ArgoCD Change Correlation** (HMAC-verified deployment ingestion + temporal/diff scoring), a **Technical SRE Tokenizer & Stratified Post-Mortem Retrieval** (*"What worked last time"*), a persistent **Human-in-the-Loop (HITL) Approval Gate**, and **Continuous Post-Mortem Export & RAG Re-indexing**, building on the OODA agent, `pgvector` hybrid search, kernel-level chaos engineering, and OpenTelemetry tracing.
 
 ---
 
-## 🚀 What's New in Version 4.0
+## 🚀 What's New in Version 4.1
+
+- 🔗 **ArgoCD Change Correlation Engine**: HMAC-SHA256 webhook ingestion (`/api/v1/webhooks/argocd`), optional ArgoCD API poller, and lab simulator persisted to PostgreSQL (`deployment_changes`). The OODA loop correlates deployment windows, namespaces, and diff keywords before proposing rollbacks, preventing false positives on organic spikes.
+- 🔎 **Technical SRE Tokenizer & Stratified Post-Mortem Search**: Preserves exact kernel/Kubernetes tokens (`exit_code=137`, pod names, hashes) in BM25Okapi alongside `pgvector` HNSW dense vectors (`document_chunks`) and FlashRank re-ranking, surfacing historical *"What worked last time"* sections from Post-Mortems.
+- 🛡️ **Stateful HITL Approval Gate & Continuous Post-Mortem Loop**: Blocks `auto_mitigate=true` when `require_human_approval=True` or `ENVIRONMENT=production` (`agent_approvals`), provides War Room `[Approve & Execute]` / `[Reject]` controls, and exports/re-indexes Markdown Post-Mortems (`POST /api/v1/postmortems/generate`).
+- 🔒 **DevSecOps `SEC-007` Continuous Audit**: Expands `scripts/test_agent.py` to 11/11 PASS checks enforcing HMAC 401 rejection, HITL bypass prevention, and rate-limited mutation routes, with 14/14 SRE-Eval scenarios (`100% Hit@K`, `1.000 MRR`, `85.2/100` Composite Score).
+
+## 🚀 Version 4.0 Foundation
 
 - 🤖 **Autonomous SRE Agent with OODA Loop**: Intelligent closed-loop incident responder cycling through *Observe, Orient, Decide, Act* with native asynchronous Tool Calling (`query_prometheus`, `get_k8s_events`, `search_runbooks`, `execute_mitigation`) and live SSE reasoning streams.
 - 🔍 **3-Stage Hybrid Retrieval & Neural Re-ranking**: Dense vector search via PostgreSQL 15 + `pgvector` (HNSW cosine index) fused with sparse lexical BM25Okapi scoring using RRF (k=60) and re-ordered with **FlashRank Cross-Encoder** for sub-30ms precision.
@@ -26,8 +33,9 @@
 
 | Tag | Description | Digest |
 |---|---|---|
-| `carlosmagnogcs/sre-rag-api:4.0` | **Official v4.0.0 Release** (Autonomous Agent, pgvector, Real Chaos, OpenTelemetry) | `sha256:5b094a17...` |
-| `carlosmagnogcs/sre-rag-api:latest` | Current latest production release (v4.0.0) | `sha256:5b094a17...` |
+| `carlosmagnogcs/sre-rag-api:4.1` | **Official v4.1.0 Release** (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `pending publish` |
+| `carlosmagnogcs/sre-rag-api:4.0` | Previous v4.0.0 Release (Autonomous Agent, pgvector, Real Chaos, OpenTelemetry) | `sha256:5b094a17...` |
+| `carlosmagnogcs/sre-rag-api:latest` | Current latest production release (v4.1.0) | `pending publish` |
 
 ---
 
@@ -76,7 +84,13 @@ Access the services:
 | `/startup` | `GET` | Kubernetes Startup Probe |
 | `/metrics` | `GET` | Prometheus RED metrics (`http_requests_total`, latency histograms) |
 | `/api/v1/slo/error-budget` | `GET` | Real-time SLO availability, budget consumption & burn rate |
-| `/api/v1/agent/diagnose` | `POST` | Dispatches Autonomous SRE OODA Agent investigation |
+| `/api/v1/agent/diagnose` | `POST` | Dispatches Autonomous SRE OODA Agent investigation with ArgoCD correlation |
+| `/api/v1/agent/remediations` | `GET` | Lists HITL remediation approval requests (`pending_approval` / `executed` / `rejected`) |
+| `/api/v1/agent/remediations/{id}/approve` | `POST` | Approves and executes a gated HITL remediation plan |
+| `/api/v1/agent/remediations/{id}/reject` | `POST` | Rejects a proposed remediation plan without cluster mutation |
+| `/api/v1/webhooks/argocd` | `POST` | Receives HMAC-SHA256 verified ArgoCD deployment events |
+| `/api/v1/argocd/deployments` | `GET` | Queries recent ArgoCD deployment changes within correlation window |
+| `/api/v1/postmortems/generate` | `POST` | Generates Markdown Post-Mortem and re-indexes it into Hybrid RAG |
 | `/api/v1/events/stream` | `GET` | Server-Sent Events (SSE) telemetry & reasoning stream |
 | `/api/v1/query` | `POST` | 3-Stage Hybrid RAG query (Dense + BM25 + FlashRank) |
 | `/api/v1/chaos/real/active` | `GET` | Lists currently active kernel/cgroup chaos experiments |

@@ -1,30 +1,33 @@
-# Arquitetura do SRE Production Lab (v4.0)
+# Arquitetura do SRE Production Lab (v4.1)
 
 ## Visão Geral
 
-O **SRE Production Lab v4.0** é uma plataforma corporativa avançada projetada para simulação, engenharia de caos, observabilidade tridimensional e resposta autônoma a incidentes baseada nos princípios modernos de **Site Reliability Engineering (SRE)** do Google e **Agentic AI**.
-
-A arquitetura evoluiu para uma malha distribuída resiliente, incorporando agentes com ciclo OODA, recuperação híbrida de conhecimento via vetores e léxico, injeção de caos em nível de kernel com salvaguardas determinísticas, rastreamento distribuído OpenTelemetry ponta a ponta e conformidade estrita com o perfil **Pod Security Standards (PSS) Restricted**.
+O **SRE Production Lab v4.1** evolui a plataforma corporativa de simulação SRE, engenharia de caos, observabilidade tridimensional e resposta autônoma a incidentes com **correlação causal de deploys ArgoCD**, **busca híbrida estratificada com tokenização técnica SRE (`pgvector` HNSW persistido em PostgreSQL)**, **máquina de estados Human-in-the-Loop (HITL)** e **loop contínuo de geração/re-indexação de Postmortems**, mantendo conformidade estrita com o perfil **Pod Security Standards (PSS) Restricted**.
 
 ---
 
-## Diagrama da Arquitetura v4.0
+## Diagrama da Arquitetura v4.1
 
 ```mermaid
 graph TD
-    User([SRE Operator / Web UI]) -->|HTTP / SSE / Agent Stream| Nginx[Proxy Reverso Nginx]
-    Nginx -->|Reverse Proxy :8080| API[API FastAPI SRE RAG Engine v4.0]
+    User([SRE Operator / War Room UI]) -->|HTTP / SSE / HITL| Nginx[Proxy Reverso Nginx]
+    Argo([ArgoCD Controller]) -->|Webhook HMAC-SHA256| Nginx
+    Nginx -->|Reverse Proxy :8080| API[API FastAPI SRE RAG Engine v4.1]
 
     subgraph "Core Application & AI Engine (Pod Security Restricted)"
-        API --> OODA[Agente SRE Autônomo - OODA Loop]
-        API --> Hybrid[Hybrid Vector Store: pgvector HNSW + BM25 + FlashRank]
+        API --> ArgoIngest[ArgoCD Ingestor & Change Store]
+        API --> OODA[Agente SRE Autônomo - OODA + Correlator + HITL Gate]
+        API --> Hybrid[Hybrid Vector Store: pgvector HNSW + Tech Tokenizer BM25 + FlashRank]
+        API --> PMGen[Postmortem Generator + Continuous Re-index]
         API --> ChaosOrch[Real Chaos Orchestrator + Dead Man Switch 60s]
         API --> SLO[SLO & Error Budget Monitor]
         API --> OTel[OpenTelemetry SDK + Trace Context Injector]
     end
 
     subgraph "Data & Persistence Layer (backend_net / Internal)"
-        Hybrid -->|pgvector HNSW Cosine Search| PG[(PostgreSQL 15 + pgvector)]
+        Hybrid -->|pgvector HNSW document_chunks| PG[(PostgreSQL 15 + pgvector)]
+        ArgoIngest -->|deployment_changes| PG
+        OODA -->|agent_approvals HITL| PG
         API -->|Asyncpg Session & Cache| PG
         API -->|Key-Value & Incident State| Redis[(Redis 7)]
     end
@@ -45,7 +48,7 @@ graph TD
 
 ---
 
-## Componentes da Arquitetura v4.0
+## Componentes da Arquitetura v4.1
 
 ### 1. Agente SRE Autônomo com Ciclo OODA (`app/agent/`)
 - **Ciclo OODA (Observe, Orient, Decide, Act):**
@@ -92,15 +95,27 @@ graph TD
   - Isolamento estrito de tráfego ingress/egress.
   - A API só comunica com PostgreSQL na porta 5432, Redis na 6379, Jaeger na 4317 e CoreDNS na porta 53.
   - Banco de dados e cache rejeitam qualquer conexão externa à API.
-- **Auditoria de Vulnerabilidades & Hardening:** Scan automatizado com Trivy e suite de auditoria contínua `scripts/test_agent.py` (10/10 testes PASS), garantindo ausência de CVEs conhecidas nas dependências pinadas (Jinja2 3.1.6, certifi, python-dotenv, Starlette, OTel 1.45.1+), limites perimetrais de buffer contra ReDoS no Nginx (`large_client_header_buffers`) e eliminação de superfícies de ataque órfãs (`langchain`).
+- **Auditoria de Vulnerabilidades & Hardening:** Scan automatizado com Trivy e suíte de auditoria contínua `scripts/test_agent.py` (**11/11 testes PASS** incluindo `SEC-006` e `SEC-007`), garantindo ausência de CVEs conhecidas nas dependências pinadas, verificação HMAC-SHA256 em webhooks ArgoCD, política obrigatória HITL bloqueando `auto_mitigate=true`, limites perimetrais contra ReDoS no Nginx (`large_client_header_buffers`) e eliminação de superfícies de ataque órfãs (`langchain`).
+
+### 7. Correlação ArgoCD & Gate HITL (`app/integrations/argocd.py`, `app/agent/correlator.py`, `app/agent/approval.py`)
+- **Ingestão de Mudanças (`deployment_changes`):** Recebe eventos de sync/deploy via Webhook (`HMAC-SHA256` validado sobre payload bruto), poller opcional ArgoCD API ou endpoint de simulação, com fallback em memória protegido por ring buffer.
+- **Correlação Causal (`correlate_changes_to_alert`):** Ranqueia deploys recentes combinando proximidade temporal, aderência de namespace/app, estado `Degraded` e matching léxico de diff/commit contra os sintomas — distinguindo regressões de release de picos orgânicos.
+- **Aprovação Humana Persistente (`agent_approvals`):** Garante transição controlada (`pending_approval` → `approved` → `executed` / `rejected`) e bloqueia execução automática sempre que `require_human_approval=True` ou em produção, realimentando o índice híbrido via `generate_and_index_postmortem()`.
 
 ---
 
-## Matriz de Endpoints da API v4.0
+## Matriz de Endpoints da API v4.1
 
 | Método | Endpoint | Descrição |
 | :--- | :--- | :--- |
-| `POST` | `/api/v1/agent/diagnose` | Aciona o ciclo OODA do Agente SRE para diagnóstico e mitigação |
+| `POST` | `/api/v1/agent/diagnose` | Aciona o ciclo OODA do Agente SRE com correlação ArgoCD e HITL Gate |
+| `GET` | `/api/v1/agent/remediations` | Lista planos de remediação gerenciados pelo gate HITL |
+| `POST` | `/api/v1/agent/remediations/{approval_id}/approve` | Aprova e executa uma mitigação pendente com auditoria |
+| `POST` | `/api/v1/agent/remediations/{approval_id}/reject` | Rejeita uma mitigação proposta sem alterar o cluster |
+| `POST` | `/api/v1/webhooks/argocd` | Recebe eventos de deploy ArgoCD com verificação HMAC-SHA256 |
+| `GET` | `/api/v1/argocd/deployments` | Consulta mudanças recentes dentro da janela de correlação |
+| `POST` | `/api/v1/argocd/simulate-deploy` | Emite um evento de deploy degradado para simulações no War Room |
+| `POST` | `/api/v1/postmortems/generate` | Gera Postmortem Markdown e re-indexa no RAG Híbrido + BM25 |
 | `GET` | `/api/v1/agent/stream` | Stream SSE em tempo real das etapas de raciocínio do Agente |
 | `POST` | `/api/v1/chaos/real/cgroup-oom` | Injeta limite estrito de cgroup memory gerando pressão de OOM |
 | `POST` | `/api/v1/chaos/real/cpu-throttle`| Injeta limitação agressiva no agendador CFS de CPU |
