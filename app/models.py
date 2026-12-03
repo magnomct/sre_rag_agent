@@ -3,6 +3,7 @@ SRE RAG Agent — Relational Data Models (SQLAlchemy 2.0)
 Defines persistent entities for queries, incident simulations, chaos sessions, and audit events.
 """
 
+import time
 from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import (
@@ -126,6 +127,32 @@ class DocumentChunkRecord(Base):
     )
 
 
+class DeploymentChangeRecord(Base):
+    """Persistent ArgoCD deployment/sync change history for causal alert correlation."""
+    __tablename__ = "deployment_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    project: Mapped[str] = mapped_column(String(100), nullable=False, default="default")
+    namespace: Mapped[str] = mapped_column(String(100), nullable=False, default="default", index=True)
+    revision: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    previous_revision: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    author: Mapped[str] = mapped_column(String(255), nullable=False, default="argocd")
+    commit_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    image_tag: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    sync_status: Mapped[str] = mapped_column(String(50), nullable=False, default="Synced")
+    health_status: Mapped[str] = mapped_column(String(50), nullable=False, default="Healthy")
+    changed_files: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    diff_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    deployed_at: Mapped[float] = mapped_column(Float, nullable=False, default=time.time, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+
 # Indexes for telemetry aggregation and dashboard filters
 Index("idx_incident_perf", IncidentSimulationRecord.scenario_id, IncidentSimulationRecord.difficulty)
 Index("idx_chaos_audit", ChaosEventRecord.event_type, ChaosEventRecord.created_at)
+Index("idx_deployment_changes_ns_time", DeploymentChangeRecord.namespace, DeploymentChangeRecord.deployed_at)

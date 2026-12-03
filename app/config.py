@@ -63,6 +63,24 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(default=50, description="Chunk overlap size")
     top_k: int = Field(default=5, description="Number of top results to retrieve")
 
+    # ArgoCD Change Correlation (v4.1)
+    argocd_server_url: str = Field(
+        default="",
+        description="Optional ArgoCD API base URL for live application polling",
+    )
+    argocd_api_token: str = Field(
+        default="",
+        description="Optional ArgoCD API Bearer token",
+    )
+    argocd_webhook_secret: str = Field(
+        default="",
+        description="Shared HMAC-SHA256 secret for ArgoCD webhook signature verification",
+    )
+    argocd_correlation_window_minutes: int = Field(
+        default=30,
+        description="Lookback window in minutes for alert-to-deployment correlation",
+    )
+
     @property
     def postgres_dsn(self) -> str:
         return (

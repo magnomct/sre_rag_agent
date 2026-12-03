@@ -12,11 +12,12 @@ import sys
 import logging
 import structlog
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, Response, HTTPException
+from fastapi import Body, FastAPI, Request, Response, HTTPException
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -44,6 +45,11 @@ from healthcheck import health_checker
 from rag.engine import rag_engine
 from incidents import simulation_engine, SCENARIOS
 from chaos import chaos_manager
+from integrations.argocd import (
+    ArgoCDSimulateDeployRequest,
+    ArgoCDWebhookPayload,
+    argocd_store,
+)
 
 # ============================================================
 # Templates & Static Files Setup (Robust Path Resolution)
@@ -905,3 +911,61 @@ async def get_error_budget_status(request: Request):
         "status": "healthy" if budget_consumed < 50 else ("warning" if budget_consumed < 80 else "critical"),
         "active_chaos_count": total_injections,
     }
+
+
+# ============================================================
+# ArgoCD Deployment Change Ingestion & Lab Simulator (v4.1)
+# ============================================================
+@app.post("/api/v1/webhooks/argocd", status_code=202, tags=["ArgoCD"])
+@limiter.limit("60/minute")
+async def argocd_webhook(request: Request):
+    """
+    Receive ArgoCD sync/deployment webhook events with raw-bytes HMAC-SHA256
+    verification before JSON schema parsing.
+    """
+    raw_body = await request.body()
+    signature_header = request.headers.get("X-ArgoCD-Signature", "")
+    if not argocd_store.verify_hmac_signature(raw_body, signature_header):
+        raise HTTPException(status_code=401, detail="Invalid or missing ArgoCD webhook signature")
+
+    try:
+        payload = ArgoCDWebhookPayload.model_validate_json(raw_body)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors()))
+
+    event = await argocd_store.record_event(payload)
+    return {"status": "accepted", **event}
+
+
+@app.get("/api/v1/argocd/deployments", tags=["ArgoCD"])
+async def list_argocd_deployments(
+    request: Request,
+    namespace: Optional[str] = None,
+    app_name: Optional[str] = None,
+    window_minutes: int = 60,
+):
+    """List recent ArgoCD deployment events within the correlation window."""
+    deployments = await argocd_store.list_recent(
+        namespace=namespace,
+        app_name=app_name,
+        window_minutes=window_minutes,
+    )
+    return {
+        "deployments": deployments,
+        "count": len(deployments),
+        "namespace": namespace,
+        "app_name": app_name,
+        "window_minutes": window_minutes,
+    }
+
+
+@app.post("/api/v1/argocd/simulate-deploy", tags=["ArgoCD"])
+@limiter.limit("30/minute")
+async def simulate_argocd_deploy(
+    request: Request,
+    body: Optional[ArgoCDSimulateDeployRequest] = Body(default=None),
+):
+    """Emit a realistic bad-deploy event for War Room correlation labs."""
+    payload = argocd_store.build_simulated_deploy(body)
+    event = await argocd_store.record_event(payload)
+    return {"status": "simulated", **event}
