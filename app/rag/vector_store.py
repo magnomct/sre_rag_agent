@@ -6,6 +6,8 @@ and Cross-Encoder Semantic Re-ranking via FlashRank with resilient fallback.
 
 import json
 import math
+import os
+import tempfile
 import threading
 import time
 import structlog
@@ -109,13 +111,29 @@ class HybridVectorStore:
                 self._init_bm25()
 
     def _init_ranker(self):
-        """Initialize FlashRank cross-encoder model for semantic re-ranking."""
+        """Initialize FlashRank cross-encoder model safely across concurrent workers."""
         if _HAS_FLASHRANK:
+            lock_path = os.path.join(tempfile.gettempdir(), ".flashrank_init.lock")
+            lock_fd = None
             try:
+                lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+                try:
+                    import fcntl
+                    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                except ImportError:
+                    pass
                 self._ranker = Ranker()
                 logger.info("flashrank_ranker_initialized", model="ms-marco-TinyBERT-L-2-v2")
             except Exception as e:
                 logger.warning("flashrank_load_failed", error=str(e))
+            finally:
+                if lock_fd is not None:
+                    try:
+                        import fcntl
+                        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                    except ImportError:
+                        pass
+                    os.close(lock_fd)
                 self._ranker = None
 
     def _connect_postgres(self):

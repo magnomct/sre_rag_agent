@@ -54,10 +54,18 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             await session.close()
 
 
+async def _acquire_pg_xact_lock(conn, lock_id: int) -> None:
+    """Serialize concurrent DDL across Uvicorn workers when running on PostgreSQL."""
+    if getattr(getattr(engine, "dialect", None), "name", "") == "postgresql":
+        from sqlalchemy import text
+        await conn.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": lock_id})
+
+
 async def init_db() -> bool:
     """
     Verify database connectivity during startup and ensure relational schema exists.
-    Guards pgvector extension creation so plain Postgres instances do not fail lifespan.
+    Guards pgvector extension creation so plain Postgres instances do not fail lifespan,
+    and serializes multi-worker DDL via PostgreSQL advisory locks.
     Returns True if database is reachable, False otherwise.
     """
     try:
@@ -67,12 +75,14 @@ async def init_db() -> bool:
         pgvector_ready = False
         try:
             async with engine.begin() as conn:
+                await _acquire_pg_xact_lock(conn, 410041)
                 await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             pgvector_ready = True
         except Exception as ext_exc:
             logger.warning("pgvector_extension_unavailable", error=str(ext_exc))
 
         async with engine.begin() as conn:
+            await _acquire_pg_xact_lock(conn, 410042)
             tables = (
                 None
                 if pgvector_ready

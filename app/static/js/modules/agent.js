@@ -154,6 +154,31 @@ function renderOODAStep(payload, container) {
   container.prepend(card);
 }
 
+function normalizeWhatWorked(value) {
+  if (!value) return [];
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? [{ title: 'Postmortem', summary: trimmed }] : [];
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === 'string') {
+          return item.trim() ? { title: 'Postmortem', summary: item.trim() } : null;
+        }
+        if (item && typeof item === 'object') {
+          return {
+            title: item.title || item.source || 'Postmortem',
+            summary: item.summary || item.what_worked || '',
+          };
+        }
+        return null;
+      })
+      .filter((item) => item && item.summary);
+  }
+  return [];
+}
+
 function renderFinalReport(report, container, argoChangesBox) {
   if (!container) return;
 
@@ -162,12 +187,12 @@ function renderFinalReport(report, container, argoChangesBox) {
     prependArgoChangeBadge(suspect, argoChangesBox);
   }
 
-  const worked = Array.isArray(report?.what_worked_last_time) ? report.what_worked_last_time : [];
+  const worked = normalizeWhatWorked(report?.what_worked_last_time);
   const workedHtml = worked.length
     ? `<div style="margin-top:6px; padding:6px 8px; background:rgba(56,189,248,0.08); border-left:3px solid #38bdf8; border-radius:4px;">
          <div style="color:#79c0ff; font-weight:700; margin-bottom:3px;">🧠 O que deu certo na última vez:</div>
          <ul style="margin:0; padding-left:18px; color:#c9d1d9;">
-           ${worked.map((item) => `<li><strong>${escapeHtml(item.title || item.source || 'Postmortem')}:</strong> ${escapeHtml(item.summary || item.what_worked || '')}</li>`).join('')}
+           ${worked.map((item) => `<li><strong>${escapeHtml(item.title)}:</strong> ${escapeHtml(item.summary)}</li>`).join('')}
          </ul>
        </div>`
     : '';
@@ -246,7 +271,7 @@ function renderApprovalControls(report, approvalBox, statusBadge, getQuery, getR
       stateSpan.textContent = `status: ${updated.status}`;
       stateSpan.style.color = '#3fb950';
       card.style.borderColor = '#3fb950';
-      feedbackEl.textContent = `Mitigação aprovada e executada por ${updated.approver || 'sre-oncall'}.`;
+      feedbackEl.textContent = `Mitigação aprovada e executada por ${updated.approved_by || updated.approver || 'sre-oncall'}.`;
       if (statusBadge) statusBadge.textContent = `Mitigação executada (${approvalId})`;
     } catch (err) {
       btnApprove.disabled = false;
@@ -263,7 +288,7 @@ function renderApprovalControls(report, approvalBox, statusBadge, getQuery, getR
       stateSpan.textContent = `status: ${updated.status}`;
       stateSpan.style.color = '#f85149';
       card.style.borderColor = '#f85149';
-      feedbackEl.textContent = `Mitigação rejeitada por ${updated.approver || 'sre-oncall'}.`;
+      feedbackEl.textContent = `Mitigação rejeitada por ${updated.approved_by || updated.approver || 'sre-oncall'}.`;
       if (statusBadge) statusBadge.textContent = `Mitigação rejeitada (${approvalId})`;
     } catch (err) {
       btnApprove.disabled = false;
@@ -282,7 +307,7 @@ function renderApprovalControls(report, approvalBox, statusBadge, getQuery, getR
         root_cause: currentReport?.root_cause || 'Investigated in War Room',
         action_taken: commandText,
         mttr_seconds: Number(currentReport?.duration_seconds || 0),
-        what_worked: (currentReport?.what_worked_last_time || []).map((w) => w.summary || w.title).filter(Boolean),
+        what_worked: normalizeWhatWorked(currentReport?.what_worked_last_time).map((w) => w.summary),
         write_to_disk: true,
       });
       feedbackEl.textContent = `Postmortem gerado (${pm.filename}) e re-indexado (${pm.reindexed_chunks} chunks no RAG Híbrido).`;

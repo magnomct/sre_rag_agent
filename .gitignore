@@ -122,8 +122,7 @@ ehthumbs.db
 Icon?
 
 # ── CI/CD Workflows ───────────────────────────────────────────
-# Mantidos locais até validação completa em ambiente local.
-# Remova estas linhas quando estiver pronto para ativar o pipeline.
+# Mantidos locais até ativação futura dos pipelines remotos.
 .github/workflows/ci.yml
 .github/workflows/cd.yml
 
