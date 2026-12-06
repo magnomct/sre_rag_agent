@@ -33,9 +33,9 @@
 
 | Tag | Description | Digest |
 |---|---|---|
-| `carlosmagnogcs/sre-rag-api:4.1` | **Official v4.1.0 Release** (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `pending publish` |
+| `carlosmagnogcs/sre-rag-api:4.1` | **Official v4.1.0 Release** (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `sha256:e4967d28...` |
 | `carlosmagnogcs/sre-rag-api:4.0` | Previous v4.0.0 Release (Autonomous Agent, pgvector, Real Chaos, OpenTelemetry) | `sha256:5b094a17...` |
-| `carlosmagnogcs/sre-rag-api:latest` | Current latest production release (v4.1.0) | `pending publish` |
+| `carlosmagnogcs/sre-rag-api:latest` | Current latest production release (v4.1.0) | `sha256:e4967d28...` |
 
 ---
 
@@ -55,7 +55,7 @@ docker run -d \
   -e POSTGRES_PASSWORD=your_password \
   -e REDIS_HOST=redis \
   -e REDIS_PORT=6379 \
-  carlosmagnogcs/sre-rag-api:4.0
+  carlosmagnogcs/sre-rag-api:4.1
 ```
 
 ### Option 2: Complete Local Stack (Docker Compose)
