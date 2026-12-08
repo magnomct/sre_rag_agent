@@ -23,7 +23,7 @@ def test_dashboard_exposes_v41_hitl_and_argocd_containers():
     assert "agent-live-panel" in html
     assert "agent-argocd-changes" in html
     assert "agent-approval-box" in html
-    assert "v=4.1.0" in html
+    assert "v=5.0.0" in html
 
 
 def test_v41_esm_modules_expose_sse_api_and_terminal_hooks():

@@ -451,21 +451,21 @@ spec:
 
 ---
 
-## Checklist de Production Readiness
+## Checklist de Production Readiness (v5.0)
 
-- [ ] Health checks (liveness, readiness, startup)
-- [ ] Resource requests e limits definidos
-- [ ] HPA configurado
-- [ ] PDB configurado
-- [ ] Métricas expostas (/metrics)
-- [ ] Dashboards no Grafana
-- [ ] Alertas configurados com runbooks
-- [ ] SLOs definidos e monitorados
-- [ ] CI/CD pipeline completo
-- [ ] Rollback automático
-- [ ] Network policies
-- [ ] Secrets gerenciados externamente
-- [ ] Logs estruturados (JSON)
-- [ ] Graceful shutdown implementado
-- [ ] Documentação atualizada
-- [ ] Postmortem template disponível
+- [x] Health checks (liveness, readiness, startup com cache TTL 5s e latência real)
+- [x] Resource requests e limits definidos (`512Mi` request / `1024Mi` limit, PSS Restricted)
+- [x] HPA configurado + KEDA `ScaledObject` orientado a SLIs PromQL (com exclusão mútua)
+- [x] PDB configurado (`minAvailable: 1`)
+- [x] Métricas expostas (`/metrics`) + OpenTelemetry OTLP/gRPC para Jaeger
+- [x] Dashboards no Grafana (Golden Signals & Error Budget)
+- [x] Alertas configurados com runbooks + Auto-Triagem Closed-Loop Alertmanager (`auto_mitigate=False` HITL)
+- [x] SLOs definidos e monitorados (`/api/v1/slo/error-budget`)
+- [x] CI/CD pipeline & Pre-Commit hooks + Testes de Contrato OpenAPI (`tests/test_openapi_contract.py`)
+- [x] Correlação causal ArgoCD GitOps & Rollback assistido por HITL (`gitops/argocd/`)
+- [x] Network policies Zero-Trust + Istio `PeerAuthentication` (`STRICT` mTLS)
+- [x] Secrets gerenciados externamente (`ExternalSecret` Vault/ESO & Bitnami `SealedSecret`, zero plaintext em prod)
+- [x] Logs estruturados (JSON com `trace_id` e `span_id` via `structlog`)
+- [x] Graceful shutdown & Redis Pub/Sub Multi-Worker (`lifespan` assíncrono)
+- [x] Documentação bilíngue atualizada (v5.0.0) & Auditoria contínua `SEC-008` (12/12 PASS)
+- [x] Continuous Postmortem Generator & RAG Re-indexing disponível (`/api/v1/postmortems/generate`)

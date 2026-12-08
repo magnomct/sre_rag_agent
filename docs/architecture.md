@@ -1,40 +1,47 @@
-# Arquitetura do SRE Production Lab (v4.1)
+# Arquitetura do SRE Production Lab (v5.0)
 
 ## Visão Geral
 
-O **SRE Production Lab v4.1** evolui a plataforma corporativa de simulação SRE, engenharia de caos, observabilidade tridimensional e resposta autônoma a incidentes com **correlação causal de deploys ArgoCD**, **busca híbrida estratificada com tokenização técnica SRE (`pgvector` HNSW persistido em PostgreSQL)**, **máquina de estados Human-in-the-Loop (HITL)** e **loop contínuo de geração/re-indexação de Postmortems**, mantendo conformidade estrita com o perfil **Pod Security Standards (PSS) Restricted**.
+O **SRE Production Lab v5.0** consolida a arquitetura corporativa closed-loop de engenharia de confiabilidade: **triagem automática de alertas do Alertmanager com deduplicação por fingerprint e invariância HITL**, **adaptador LLM plugável (Ollama / OpenAI-compatible) com guardrails anti-alucinação (`ALLOWED_MITIGATION_ACTIONS`)**, **SSE e estado de Chaos distribuídos multi-worker via Redis Pub/Sub**, **GitOps declarativo ArgoCD**, **External Secrets Operator (ESO/Vault) & SealedSecrets**, **autoscaling orientado a SLIs com KEDA** e **Service Mesh Zero-Trust (`STRICT` mTLS)**, mantendo conformidade integral com **Pod Security Standards (PSS) Restricted**.
 
 ---
 
-## Diagrama da Arquitetura v4.1
+## Diagrama da Arquitetura v5.0
 
 ```mermaid
 graph TD
-    User([SRE Operator / War Room UI]) -->|HTTP / SSE / HITL| Nginx[Proxy Reverso Nginx]
-    Argo([ArgoCD Controller]) -->|Webhook HMAC-SHA256| Nginx
-    Nginx -->|Reverse Proxy :8080| API[API FastAPI SRE RAG Engine v4.1]
+    User([SRE Operator / War Room UI]) -->|HTTP / Multi-Worker SSE / HITL| Nginx[Proxy Reverso Nginx]
+    Argo([ArgoCD GitOps & Notifications]) -->|Webhook HMAC-SHA256| Nginx
+    AMHook([Alertmanager Critical Alerts]) -->|Webhook Bearer + Dedup| Nginx
+    Nginx -->|Reverse Proxy :8080| API[API FastAPI SRE RAG Engine v5.0]
+    KEDA[KEDA ScaledObject & ESO Vault] -.->|SLI Scaling & Secret Injection| API
 
-    subgraph "Core Application & AI Engine (Pod Security Restricted)"
+    subgraph "Core Application & AI Engine (Multi-Worker, PSS Restricted, STRICT mTLS)"
+        API --> AMIngest[Alertmanager Webhook Handler - auto_mitigate=False]
         API --> ArgoIngest[ArgoCD Ingestor & Change Store]
-        API --> OODA[Agente SRE Autônomo - OODA + Correlator + HITL Gate]
+        AMIngest --> OODA[Agente SRE Autônomo - OODA + Correlator + HITL Gate]
+        API --> OODA
+        OODA --> LLM[Pluggable LLM Provider + Action Whitelist Guardrail]
         API --> Hybrid[Hybrid Vector Store: pgvector HNSW + Tech Tokenizer BM25 + FlashRank]
         API --> PMGen[Postmortem Generator + Continuous Re-index]
-        API --> ChaosOrch[Real Chaos Orchestrator + Dead Man Switch 60s]
+        API --> ChaosOrch[Distributed Chaos Orchestrator + Dead Man Switch 60s]
         API --> SLO[SLO & Error Budget Monitor]
         API --> OTel[OpenTelemetry SDK + Trace Context Injector]
     end
 
-    subgraph "Data & Persistence Layer (backend_net / Internal)"
+    subgraph "Data, Persistence & Messaging Layer (backend_net / Internal)"
         Hybrid -->|pgvector HNSW document_chunks| PG[(PostgreSQL 15 + pgvector)]
         ArgoIngest -->|deployment_changes| PG
         OODA -->|agent_approvals HITL| PG
-        API -->|Asyncpg Session & Cache| PG
-        API -->|Key-Value & Incident State| Redis[(Redis 7)]
+        API -->|Asyncpg Session & Advisory Lock| PG
+        API -->|Pub/Sub sre:events:stream & Dedup| Redis[(Redis 7)]
+        ChaosOrch -->|Hash sre:chaos:active| Redis
     end
 
     subgraph "Observability & Tracing Infrastructure"
         OTel -->|OTLP / gRPC :4317| Jaeger[Jaeger Tracing Collector]
         API -->|Metrics Scrape :8080| Prom[Prometheus Server]
+        Prom -->|PromQL SLI Triggers| KEDA
         Prom -->|Recording Rules & Alerts| AM[Alertmanager]
         Prom -->|Dashboards| Grafana[Grafana Visualization]
     end
@@ -48,7 +55,7 @@ graph TD
 
 ---
 
-## Componentes da Arquitetura v4.1
+## Componentes da Arquitetura v5.0
 
 ### 1. Agente SRE Autônomo com Ciclo OODA (`app/agent/`)
 - **Ciclo OODA (Observe, Orient, Decide, Act):**
@@ -95,20 +102,27 @@ graph TD
   - Isolamento estrito de tráfego ingress/egress.
   - A API só comunica com PostgreSQL na porta 5432, Redis na 6379, Jaeger na 4317 e CoreDNS na porta 53.
   - Banco de dados e cache rejeitam qualquer conexão externa à API.
-- **Auditoria de Vulnerabilidades & Hardening:** Scan automatizado com Trivy e suíte de auditoria contínua `scripts/test_agent.py` (**11/11 testes PASS** incluindo `SEC-006` e `SEC-007`), garantindo ausência de CVEs conhecidas nas dependências pinadas, verificação HMAC-SHA256 em webhooks ArgoCD, política obrigatória HITL bloqueando `auto_mitigate=true`, limites perimetrais contra ReDoS no Nginx (`large_client_header_buffers`) e eliminação de superfícies de ataque órfãs (`langchain`).
+- **Auditoria de Vulnerabilidades & Hardening:** Scan automatizado com Trivy, testes de contrato OpenAPI (`tests/test_openapi_contract.py`), hooks `.pre-commit-config.yaml` e suíte de auditoria contínua `scripts/test_agent.py` (**12/12 testes PASS** incluindo `SEC-006`, `SEC-007` e `SEC-008`), garantindo ausência de CVEs conhecidas nas dependências pinadas, verificação HMAC-SHA256 em webhooks ArgoCD, autenticação Bearer em tempo constante no webhook Alertmanager, zero segredos em texto plano em `values-prod.yaml` (ESO/SealedSecrets), exclusão mútua KEDA/HPA e política obrigatória HITL bloqueando `auto_mitigate=true`.
 
 ### 7. Correlação ArgoCD & Gate HITL (`app/integrations/argocd.py`, `app/agent/correlator.py`, `app/agent/approval.py`)
 - **Ingestão de Mudanças (`deployment_changes`):** Recebe eventos de sync/deploy via Webhook (`HMAC-SHA256` validado sobre payload bruto), poller opcional ArgoCD API ou endpoint de simulação, com fallback em memória protegido por ring buffer.
 - **Correlação Causal (`correlate_changes_to_alert`):** Ranqueia deploys recentes combinando proximidade temporal, aderência de namespace/app, estado `Degraded` e matching léxico de diff/commit contra os sintomas — distinguindo regressões de release de picos orgânicos.
 - **Aprovação Humana Persistente (`agent_approvals`):** Garante transição controlada (`pending_approval` → `approved` → `executed` / `rejected`) e bloqueia execução automática sempre que `require_human_approval=True` ou em produção, realimentando o índice híbrido via `generate_and_index_postmortem()`.
 
+### 8. Closed-Loop Alertmanager, LLM Guardrails, Redis Pub/Sub & GitOps/KEDA/mTLS (v5.0)
+- **Triagem Alertmanager (`app/integrations/alertmanager.py`):** Valida `Authorization: Bearer` via `hmac.compare_digest`, deduplica tempestades de alertas por `fingerprint` (`sre:alertmanager:dedup:<fp>` com `SET NX EX` no Redis ou TTL em memória), remove chaves em status `resolved` e agenda `sre_agent.diagnose(..., auto_mitigate=False)` preservando invariância HITL.
+- **Adaptador LLM com Guardrail (`app/agent/llm_provider.py`):** Suporta provedores `deterministic`, `ollama` e `openai_compat` com timeout assíncrono estrito, validação contra `ALLOWED_MITIGATION_ACTIONS` (`enforce_action_guardrail()`) e fallback determinístico automático.
+- **Barramento Multi-Worker (`app/events.py`, `app/chaos_real.py`):** Propaga eventos SSE entre workers Uvicorn/pods via Redis Pub/Sub (`sre:events:stream`) e espelha experimentos ativos de caos em `sre:chaos:active`.
+- **Infraestrutura Declarativa (`gitops/argocd/`, `helm/sre-rag/templates/`):** Manifestos ArgoCD GitOps, `ExternalSecret` (Vault/ESO), `SealedSecret`, KEDA `ScaledObject` (com desativação automática do HPA nativo quando `keda.enabled=true`) e Istio `PeerAuthentication` (`STRICT` mTLS).
+
 ---
 
-## Matriz de Endpoints da API v4.1
+## Matriz de Endpoints da API v5.0
 
 | Método | Endpoint | Descrição |
 | :--- | :--- | :--- |
-| `POST` | `/api/v1/agent/diagnose` | Aciona o ciclo OODA do Agente SRE com correlação ArgoCD e HITL Gate |
+| `POST` | `/api/v1/webhooks/alertmanager` | Recebe alertas do Alertmanager com auth Bearer, dedup por fingerprint e triagem OODA HITL |
+| `POST` | `/api/v1/agent/diagnose` | Aciona o ciclo OODA do Agente SRE com correlação ArgoCD, LLM guardrail e HITL Gate |
 | `GET` | `/api/v1/agent/remediations` | Lista planos de remediação gerenciados pelo gate HITL |
 | `POST` | `/api/v1/agent/remediations/{approval_id}/approve` | Aprova e executa uma mitigação pendente com auditoria |
 | `POST` | `/api/v1/agent/remediations/{approval_id}/reject` | Rejeita uma mitigação proposta sem alterar o cluster |

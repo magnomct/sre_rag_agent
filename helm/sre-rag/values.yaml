@@ -138,3 +138,37 @@ monitoring:
     enabled: true
     interval: 15s
     scrapeTimeout: 10s
+
+# ----- External Secrets Operator / Vault (v5.0) -----
+externalSecrets:
+  enabled: false
+  refreshInterval: "1h"
+  targetSecretName: "sre-rag-app-secrets"
+  remotePath: "secret/data/sre-rag/prod"
+  secretStoreRef:
+    name: "vault-cluster-store"
+    kind: "ClusterSecretStore"
+
+# ----- Bitnami Sealed Secrets (v5.0) -----
+sealedSecrets:
+  enabled: false
+  targetSecretName: "sre-rag-app-secrets"
+  encryptedData: {}
+
+# ----- KEDA Event-Driven SLI Autoscaling (v5.0) -----
+keda:
+  enabled: false
+  pollingInterval: 15
+  cooldownPeriod: 180
+  minReplicaCount: 2
+  maxReplicaCount: 12
+  prometheusAddress: "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"
+  rpsThreshold: "50"
+  p95LatencyThresholdSeconds: "0.5"
+
+# ----- Service Mesh & Network Policy Extensions (v5.0) -----
+serviceMesh:
+  mtlsStrict: false
+
+networkPolicy:
+  allowExternalIntegrations: false

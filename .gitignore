@@ -75,6 +75,8 @@ kubernetes/
 *-secret.yaml
 *-secrets.yaml
 *-credentials.yaml
+!helm/sre-rag/templates/external-secret.yaml
+!helm/sre-rag/templates/sealed-secret.yaml
 
 # ── Helm ──────────────────────────────────────────────────────
 # Arquivos de override com valores sensíveis para ambientes locais.

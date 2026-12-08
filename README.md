@@ -1,4 +1,4 @@
-# 🚨 SRE RAG Agent — Incident Simulation Lab & Observability Platform v4.1
+# 🚨 SRE RAG Agent — Enterprise Autonomous SRE Platform & Closed-Loop GitOps Lab v5.0
 
 [ 🇧🇷 Ler em Português ](#-versão-em-português) &nbsp;|&nbsp; [ 🇺🇸 Read in English ](#-english-version)
 
@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Language-Portugu%C3%AAs-blue?style=for-the-badge" alt="Idioma Português" />
-    <img src="https://img.shields.io/badge/Version-v4.1-blue?style=for-the-badge" alt="Versão v4.1" />
+    <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Versão v5.0" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Kubernetes-Kind-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes" />
@@ -21,7 +21,15 @@
 
 ---
 
-## 🚀 Novidades da Versão v4.1 (ArgoCD Change Correlation, Tokenizer Técnico SRE, Postmortem Boost & HITL Gate)
+## 🚀 Novidades da Versão v5.0 (Closed-Loop GitOps, Alertmanager Auto-Triage, Pluggable LLM Guardrails, ESO/Vault, KEDA & Zero-Trust mTLS)
+- **🔔 Triagem Closed-Loop do Alertmanager com Deduplicação & HITL (`app/integrations/alertmanager.py`)**: Receptor `POST /api/v1/webhooks/alertmanager` autenticado via Bearer Token (`hmac.compare_digest` em tempo constante), deduplicação de tempestades de alertas por `fingerprint` (`SET NX EX` no Redis + TTL em memória), limpeza automática em eventos `resolved` e disparo assíncrono do ciclo OODA forçando **`auto_mitigate=False`** (invariância estrita do gate Human-in-the-Loop).
+- **🧠 Adaptador LLM Plugável com Guardrail Anti-Alucinação (`app/agent/llm_provider.py`)**: Suporte nativo a **Ollama** local (`llama3.2` / `qwen2.5`), APIs **OpenAI-compatible** e modo determinístico offline, protegido por `enforce_action_guardrail()` que valida ações sugeridas contra `ALLOWED_MITIGATION_ACTIONS` e faz fallback determinístico seguro em timeouts ou JSON malformado.
+- **📡 Multi-Worker SSE & Chaos State Distribuído via Redis Pub/Sub (`app/events.py`, `app/chaos_real.py`)**: Fan-out inter-processos no canal `sre:events:stream` e sincronização de experimentos ativos no hash `sre:chaos:active` (mantendo o Dead Man's Switch de 60s), permitindo escalar Uvicorn/Kubernetes com múltiplas réplicas sem perda de eventos no War Room.
+- **♾️ GitOps Declarativo ArgoCD & Gestão Corporativa de Segredos (`gitops/argocd/`, `helm/sre-rag/templates/`)**: Manifesto declarativo ArgoCD `Application` (`selfHeal`, `prune`), `argocd-notifications-cm` autenticado por HMAC-SHA256, templates **External Secrets Operator (ESO / HashiCorp Vault / AWS SM)** e **Bitnami SealedSecrets**, eliminando segredos em texto plano de `values-prod.yaml`.
+- **📈 Autoscaling Orientado a SLIs com KEDA & Service Mesh STRICT mTLS**: Template `ScaledObject` do **KEDA** escalando pods diretamente por métricas PromQL de taxa de requisições e latência P95 (com exclusão mútua automática do HPA nativo para evitar *thrashing*), aliado a `PeerAuthentication` Istio (`mtls.mode: STRICT`) e `NetworkPolicies` Zero-Trust.
+- **🛡️ Testes de Contrato OpenAPI, Pre-Commit & Auditoria `SEC-008`**: Suíte de fuzzing/contrato OpenAPI 3.x (`tests/test_openapi_contract.py`), hooks `.pre-commit-config.yaml` (`ruff`, `bandit`, `detect-private-key`, `node -c`) e expansão do `scripts/test_agent.py` para **12/12 verificações PASS** (`SEC-008`) + `scripts/verify_v5.0.sh`.
+
+## 🚀 Histórico da Versão v4.1 (ArgoCD Change Correlation, Tokenizer Técnico SRE, Postmortem Boost & HITL Gate)
 - **🔗 Correlação Causal Alerta ↔ Mudança ArgoCD (`app/integrations/argocd.py`, `app/agent/correlator.py`)**: Ingestor de eventos de deploy do ArgoCD (Webhook com assinatura HMAC-SHA256 verificada antes do parsing JSON, API/CRD Poller opcional e Simulador de Lab) persistidos em PostgreSQL (`deployment_changes` + fallback em memória). Na fase `OBSERVE`/`DECIDE` do ciclo OODA, o motor temporal e de diff cruza janelas recentes, namespace e tokens técnicos para ranquear `suspected_change` sem gerar falsos rollbacks em spikes orgânicos.
 - **🔎 Tokenizador Técnico SRE & Recuperação Estratificada de Postmortems (`app/rag/tokenizer.py`, `app/rag/vector_store.py`)**: Substituição do `.split()` ingênuo no BM25Okapi por `tokenize_technical()`, preservando tokens exatos (`exit_code=137`, pod names, hashes SHA e códigos de erro), combinado à busca estratificada `hybrid_search_stratified()` e persistência HNSW real em `pgvector` (`document_chunks`), expondo *"O que deu certo na última vez"* a partir dos Postmortems indexados.
 - **🛡️ Máquina de Estados HITL & Continuous Postmortem Loop (`app/agent/approval.py`, `app/rag/postmortem_generator.py`)**: Política estrita `require_human_approval=True` bloqueando `auto_mitigate=true` via registros persistentes em `agent_approvals` (`pending_approval` → `approved` → `executed` ou `rejected`), controles de War Room no `agent.js` (`[Aprovar e Executar]` / `[Rejeitar]` / `[Exportar Postmortem]`) e re-indexação imediata de novos Postmortems no índice Híbrido + BM25.
@@ -127,44 +135,46 @@ Este projeto evoluiu de um protótipo para um **Laboratório de Engenharia SRE d
 
 ---
 
-## 🏗️ Arquitetura do Sistema (v4.1)
+## 🏗️ Arquitetura do Sistema (v5.0)
 
-O diagrama abaixo ilustra o ecossistema completo da **versão 4.1**, integrando correlação de deploys do ArgoCD, proxy reverso, redes Docker isoladas, agente SRE com ciclo OODA e HITL Approval Gate, motor de busca híbrida com `pgvector`, orquestrador de caos no kernel e observabilidade tridimensional:
+O diagrama abaixo ilustra o ecossistema completo da **versão 5.0**, integrando triagem closed-loop do Alertmanager, GitOps declarativo com ArgoCD, adaptador LLM com guardrails determinísticos, barramento SSE distribuído via Redis Pub/Sub, External Secrets Operator (ESO/Vault), autoscaling KEDA por SLIs e mTLS estrito:
 
 ```mermaid
 flowchart TB
-    subgraph Client ["Clientes & Operadores SRE"]
+    subgraph Client ["Clientes, GitOps & Operadores SRE"]
         Browser["SRE Dashboard & Quiz (Navegador)"]
-        WarRoom["War Room: SSE + HITL Approve/Reject"]
-        ArgoCD["ArgoCD Controller / Webhook HMAC"]
-        Operator["Operador SRE (curl / CLI / Alertmanager)"]
+        WarRoom["War Room: Multi-Worker SSE + HITL"]
+        ArgoCD["ArgoCD GitOps & Notifications HMAC"]
+        Operator["Operador SRE (curl / CLI)"]
     end
 
-    subgraph Edge ["Borda & Proxy Reverso (proxy_net)"]
-        Nginx["Nginx Reverse Proxy (:80)<br/>GZip ativo + Cache Estático"]
+    subgraph Edge ["Borda & Zero-Trust Mesh (proxy_net / STRICT mTLS)"]
+        Nginx["Nginx Reverse Proxy (:80)<br/>GZip + Anti-ReDoS Buffers"]
+        KEDA["KEDA ScaledObject / ESO Vault<br/>SLI PromQL Scaling & ExternalSecrets"]
     end
 
-    subgraph CoreApp ["Pod SRE RAG v4.1 (Pod Security Restricted)"]
+    subgraph CoreApp ["Pods SRE RAG v5.0 (Multi-Worker, PSS Restricted)"]
         FastAPI["FastAPI Core Engine (:8080)"]
+        AMIngest["Alertmanager Webhook Handler<br/>Bearer Auth + Fingerprint Dedup + HITL"]
         ArgoIngest["ArgoCD Ingestor & Change Store<br/>Webhook HMAC-SHA256 + Simulator"]
-        AgentOODA["Agente SRE Autônomo (OODA)<br/>Correlator + Approval Gate HITL"]
+        AgentOODA["Agente SRE Autônomo (OODA)<br/>Correlator + HITL Approval Gate"]
+        LLMAdapter["Pluggable LLM Provider<br/>Ollama / OpenAI + Action Whitelist Guardrail"]
         HybridRAG["Hybrid Vector Store<br/>pgvector HNSW + Tokenizer BM25 + FlashRank"]
         PMGen["Continuous Postmortem Generator<br/>Markdown Export + Re-index"]
-        ChaosReal["Real Chaos Orchestrator<br/>Kernel cgroups, CFS, tc netem + Dead Man 60s"]
-        ChaosApp["Chaos Monkey 2.0<br/>Middleware HTTP 500s & RED"]
+        ChaosReal["Distributed Chaos Orchestrator<br/>Kernel cgroups, CFS, tc netem + Dead Man 60s"]
         SLOEngine["SLO & Error Budget Monitor<br/>Disponibilidade 30d & Burn Rate"]
         OTelSDK["OpenTelemetry SDK<br/>FastAPI, Asyncpg, Redis + Structlog"]
     end
 
-    subgraph DataStores ["Persistência & Cache (backend_net / Internal)"]
+    subgraph DataStores ["Persistência & Mensageria (backend_net / Internal)"]
         PG[("PostgreSQL 15 + pgvector<br/>document_chunks, deployment_changes, agent_approvals")]
-        Redis[("Redis 7<br/>Cache de Consultas & Incident State")]
+        Redis[("Redis 7 Pub/Sub & State<br/>sre:events:stream, sre:chaos:active & Dedup")]
     end
 
     subgraph Observability ["Observabilidade Tridimensional"]
         Prom["Prometheus Server (:9090)<br/>Scrape :8080/metrics & Recording Rules"]
         Grafana["Grafana Dashboards (:3000)<br/>Sinais Dourados & Error Budget"]
-        Alerts["Alertmanager (:9093)<br/>Roteamento por Severidade & Inibições"]
+        Alerts["Alertmanager (:9093)<br/>Critical Burn Rate Webhook Routing"]
         Jaeger["Jaeger Tracing Collector (:16686 / :4317)<br/>Spans Distribuídos OTLP/gRPC"]
     end
 
@@ -178,24 +188,29 @@ flowchart TB
     WarRoom --> Nginx
     Operator --> Nginx
     Nginx -->|":8080"| FastAPI
+    KEDA -.->|"Scale & Inject Secrets"| FastAPI
 
+    FastAPI --> AMIngest
     FastAPI --> AgentOODA
     FastAPI --> HybridRAG
     FastAPI --> ChaosReal
-    FastAPI --> ChaosApp
     FastAPI --> SLOEngine
     FastAPI --> OTelSDK
 
+    AMIngest -->|"auto_mitigate=False"| AgentOODA
+    AgentOODA -->|"Synthesize & Guardrail"| LLMAdapter
     AgentOODA -->|"Tool Calling: query_prometheus"| Prom
     AgentOODA -->|"Tool Calling: get_recent_deployments"| ArgoIngest
     AgentOODA -->|"Tool Calling: search_knowledge"| HybridRAG
     PMGen -->|"Re-index Postmortems"| HybridRAG
     ArgoCD -->|"POST /api/v1/webhooks/argocd"| Nginx
+    Alerts -->|"POST /api/v1/webhooks/alertmanager"| Nginx
     FastAPI --> ArgoIngest
     FastAPI --> PMGen
     HybridRAG -->|"Busca Densa HNSW"| PG
     FastAPI -->|"Sessão Asyncpg & Alembic"| PG
-    FastAPI -->|"Cache & PubSub"| Redis
+    FastAPI -->|"Pub/Sub SSE & Dedup"| Redis
+    ChaosReal -->|"Sync Active State"| Redis
 
     ChaosReal -.-> Cgroups
     ChaosReal -.-> CFS
@@ -203,6 +218,7 @@ flowchart TB
 
     OTelSDK -->|"OTLP / gRPC :4317"| Jaeger
     FastAPI -->|"/metrics"| Prom
+    Prom --> KEDA
     Prom --> Grafana
     Prom --> Alerts
 ```
@@ -514,7 +530,7 @@ O projeto segue com excelência os 6 pilares do **Cloud Well-Architected Framewo
 | **5. Otimização de Custos** | **9.5/10** | • **Eliminação de Bloat CUDA/GPU**: Imagem otimizada com PyTorch oficial CPU-only ocupando 387 MB comprimido (~1.4 GB descompactado) e `.venv` de ~6 GB para ~1.2 GB.<br>• **Cache Distribuído de Embeddings & Probes**: Redis com TTL de embeddings e blindagem de 5s para health checks, eliminando sobrecarga no banco.<br>• **Dimensionamento Racional de Recursos**: Requests e Limits calibrados evitando overprovisioning e desperdício de vCPU/memória. |
 | **6. Sustentabilidade** | **9.2/10** | • **Eficiência Algorítmica e Baixo Footprint**: Indexação HNSW de alta performance computacional combinada com modelos compactos (`all-MiniLM-L6-v2`) e amostragem controlada de spans.<br>• **Imagens Base Minimalistas**: Base Alpine e Debian Slim sem dependências compiladas ociosas. |
 
-> **Nota de Evolução Enterprise:** O rastreamento distribuído com **OpenTelemetry (OTel/Jaeger)** e **Pod Security Standards (PSS Restricted)** foram integralmente implementados e homologados na **v4.0**. O roadmap futuro contempla a integração com cofre centralizado (HashiCorp Vault / External Secrets Operator) e Service Mesh mTLS nativo.
+> **Nota de Evolução Enterprise (v5.0):** O rastreamento distribuído com **OpenTelemetry (OTel/Jaeger)**, **Pod Security Standards (PSS Restricted)**, gestão corporativa de segredos via **External Secrets Operator (HashiCorp Vault / AWS SM) & SealedSecrets**, autoscaling orientado a SLIs com **KEDA**, triagem closed-loop do **Alertmanager** e **Service Mesh STRICT mTLS** encontram-se integralmente implementados e auditados (`SEC-008`, 12/12 PASS).
 
 ---
 
@@ -530,7 +546,15 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 <a id="-english-version"></a>
 ## 🇺🇸 English Version
 
-## 🚀 What's New in v4.1 (ArgoCD Change Correlation, Technical SRE Tokenizer, Postmortem Boost & HITL Gate)
+## 🚀 What's New in v5.0 (Closed-Loop GitOps, Alertmanager Auto-Triage, Pluggable LLM Guardrails, ESO/Vault, KEDA & Zero-Trust mTLS)
+- **🔔 Closed-Loop Alertmanager Auto-Triage with Deduplication & HITL (`app/integrations/alertmanager.py`)**: `POST /api/v1/webhooks/alertmanager` secured via constant-time Bearer auth (`hmac.compare_digest`), alert-storm deduplication per `fingerprint` (Redis `SET NX EX` + memory TTL), automatic state cleanup on `resolved` notifications, and asynchronous OODA dispatch enforcing **`auto_mitigate=False`** (strict Human-in-the-Loop invariance).
+- **🧠 Pluggable LLM Reasoning Adapter with Anti-Hallucination Guardrails (`app/agent/llm_provider.py`)**: Native support for local **Ollama** (`llama3.2` / `qwen2.5`), **OpenAI-compatible** endpoints, and offline deterministic synthesis, shielded by `enforce_action_guardrail()` validating proposed actions against `ALLOWED_MITIGATION_ACTIONS` with automatic deterministic fallback on timeouts or malformed JSON.
+- **📡 Multi-Worker Distributed SSE & Chaos State via Redis Pub/Sub (`app/events.py`, `app/chaos_real.py`)**: Cross-worker fan-out on Redis channel `sre:events:stream` and shared active fault tracking in Redis hash `sre:chaos:active` (preserving the 60s Dead Man's Switch), enabling multi-replica Uvicorn and Kubernetes deployments without dropping War Room telemetry.
+- **♾️ Declarative ArgoCD GitOps & Enterprise Secret Management (`gitops/argocd/`, `helm/sre-rag/templates/`)**: Declarative ArgoCD `Application` (`selfHeal`, `prune`), HMAC-authenticated `argocd-notifications-cm`, **External Secrets Operator (ESO / HashiCorp Vault / AWS SM)**, and **Bitnami SealedSecrets** templates eliminating plaintext credentials from `values-prod.yaml`.
+- **📈 KEDA SLI-Driven Autoscaling & STRICT mTLS Zero-Trust Mesh**: **KEDA** `ScaledObject` scaling API replicas directly from Prometheus RPS and P95 latency PromQL triggers (with automatic mutual exclusion of the native HPA to prevent controller thrashing), paired with Istio `PeerAuthentication` (`mtls.mode: STRICT`) and hardened `NetworkPolicies`.
+- **🛡️ OpenAPI Contract Fuzzing, Pre-Commit & `SEC-008` Audit**: OpenAPI 3.x schema + fuzz testing (`tests/test_openapi_contract.py`), `.pre-commit-config.yaml` (`ruff`, `bandit`, `detect-private-key`, `node -c`), and `scripts/test_agent.py` expanded to **12/12 PASS checks** (`SEC-008`) alongside `scripts/verify_v5.0.sh`.
+
+## 🚀 Version History — v4.1 (ArgoCD Change Correlation, Technical SRE Tokenizer, Postmortem Boost & HITL Gate)
 - **🔗 Causal Alert ↔ ArgoCD Change Correlation (`app/integrations/argocd.py`, `app/agent/correlator.py`)**: ArgoCD deployment event ingestor (raw-body HMAC-SHA256 webhook, optional API/CRD poller, and lab simulator) persisted to PostgreSQL (`deployment_changes` + in-memory fallback). Inside the OODA loop (`OBSERVE`/`DECIDE`), temporal + diff correlation ranks `suspected_change` while preventing false rollback triggers during organic traffic spikes.
 - **🔎 Technical SRE Tokenizer & Stratified Postmortem Retrieval (`app/rag/tokenizer.py`, `app/rag/vector_store.py`)**: Replaces naive whitespace `.split()` in BM25Okapi with `tokenize_technical()` to preserve exact kernel tokens (`exit_code=137`, pod names, SHA hashes, error codes), paired with stratified lookup (`hybrid_search_stratified()`) and real `pgvector` HNSW persistence (`document_chunks`) surfacing *"What worked last time"* from historical Post-Mortems.
 - **🛡️ Stateful HITL Approval Gate & Continuous Post-Mortem Loop (`app/agent/approval.py`, `app/rag/postmortem_generator.py`)**: Strict `require_human_approval=True` policy intercepts `auto_mitigate=true` via `agent_approvals` state transitions (`pending_approval` → `approved` → `executed` or `rejected`), interactive War Room controls (`[Approve & Execute]` / `[Reject]` / `[Export Postmortem]`), and immediate RAG/BM25 re-indexing of generated Markdown Post-Mortems.
@@ -575,7 +599,7 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 
 <p align="center">
     <img src="https://img.shields.io/badge/Language-English-green?style=for-the-badge" alt="English Documentation" />
-  <img src="https://img.shields.io/badge/Version-v4.1-blue?style=for-the-badge" alt="Version v4.1" />
+  <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Version v5.0" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/Kubernetes-Kind-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes" />
@@ -648,44 +672,46 @@ This project was built and evolved into a **Google SRE-standard Practice and Tra
 
 ---
 
-## 🏗️ System Architecture (v4.1)
+## 🏗️ System Architecture (v5.0)
 
-The diagram below illustrates the complete **v4.1** ecosystem, integrating ArgoCD deployment correlation, reverse proxy routing, isolated Docker networks, autonomous SRE agent with OODA + HITL Approval Gate, 3-stage hybrid search with `pgvector`, real kernel chaos, and distributed tracing:
+The diagram below illustrates the complete **v5.0** ecosystem, integrating closed-loop Alertmanager triage, declarative ArgoCD GitOps, pluggable LLM reasoning with action whitelist guardrails, Redis Pub/Sub multi-worker SSE, External Secrets Operator (ESO/Vault), KEDA SLI autoscaling, and STRICT mTLS:
 
 ```mermaid
 flowchart TB
-    subgraph Client ["Clients & SRE Operators"]
+    subgraph Client ["Clients, GitOps & SRE Operators"]
         Browser["SRE Dashboard & Quiz (Web Browser)"]
-        WarRoom["War Room: Live SSE + HITL Approve/Reject"]
-        ArgoCD["ArgoCD Controller / Webhook HMAC"]
-        Operator["SRE Operator (curl / CLI / Alertmanager)"]
+        WarRoom["War Room: Multi-Worker SSE + HITL"]
+        ArgoCD["ArgoCD GitOps & Notifications HMAC"]
+        Operator["SRE Operator (curl / CLI)"]
     end
 
-    subgraph Edge ["Edge & Reverse Proxy (proxy_net)"]
-        Nginx["Nginx Reverse Proxy (:80)<br/>Active GZip + Static Caching"]
+    subgraph Edge ["Edge & Zero-Trust Mesh (proxy_net / STRICT mTLS)"]
+        Nginx["Nginx Reverse Proxy (:80)<br/>Active GZip + Anti-ReDoS Buffers"]
+        KEDA["KEDA ScaledObject / ESO Vault<br/>PromQL SLI Scaling & ExternalSecrets"]
     end
 
-    subgraph CoreApp ["SRE RAG Application Pod (Pod Security Restricted)"]
+    subgraph CoreApp ["SRE RAG Application Pods v5.0 (Multi-Worker, PSS Restricted)"]
         FastAPI["FastAPI Core Engine (:8080)"]
+        AMIngest["Alertmanager Webhook Handler<br/>Bearer Auth + Fingerprint Dedup + HITL"]
         ArgoIngest["ArgoCD Ingestor & Change Store<br/>Webhook HMAC-SHA256 + Simulator"]
         AgentOODA["Autonomous SRE Agent (OODA)<br/>Correlator + HITL Approval Gate"]
+        LLMAdapter["Pluggable LLM Provider<br/>Ollama / OpenAI + Action Whitelist Guardrail"]
         HybridRAG["Hybrid Vector Store<br/>pgvector HNSW + Tech BM25 + FlashRank"]
         PMGen["Continuous Postmortem Generator<br/>Markdown Export + Re-index"]
-        ChaosReal["Real Chaos Orchestrator<br/>Kernel cgroups, CFS, tc netem + Dead Man 60s"]
-        ChaosApp["Chaos Monkey 2.0<br/>HTTP 500s Middleware & RED Metrics"]
+        ChaosReal["Distributed Chaos Orchestrator<br/>Kernel cgroups, CFS, tc netem + Dead Man 60s"]
         SLOEngine["SLO & Error Budget Monitor<br/>30d Availability & Burn Rate"]
         OTelSDK["OpenTelemetry SDK<br/>FastAPI, Asyncpg, Redis + Structlog"]
     end
 
-    subgraph DataStores ["Data Tier & Persistence (backend_net / Internal)"]
+    subgraph DataStores ["Data Tier & Messaging (backend_net / Internal)"]
         PG[("PostgreSQL 15 + pgvector<br/>document_chunks, deployment_changes, agent_approvals")]
-        Redis[("Redis 7<br/>Query Cache & Incident Session State")]
+        Redis[("Redis 7 Pub/Sub & State<br/>sre:events:stream, sre:chaos:active & Dedup")]
     end
 
     subgraph Observability ["Three-Dimensional Observability"]
         Prom["Prometheus Server (:9090)<br/>Scrape :8080/metrics & Recording Rules"]
         Grafana["Grafana Dashboards (:3000)<br/>Golden Signals & Error Budget"]
-        Alerts["Alertmanager (:9093)<br/>Severity Routing & Inhibitions"]
+        Alerts["Alertmanager (:9093)<br/>Critical Burn Rate Webhook Routing"]
         Jaeger["Jaeger Tracing Collector (:16686 / :4317)<br/>Distributed Spans via OTLP/gRPC"]
     end
 
@@ -699,24 +725,29 @@ flowchart TB
     WarRoom --> Nginx
     Operator --> Nginx
     Nginx -->|":8080"| FastAPI
+    KEDA -.->|"Scale & Inject Secrets"| FastAPI
 
+    FastAPI --> AMIngest
     FastAPI --> AgentOODA
     FastAPI --> HybridRAG
     FastAPI --> ChaosReal
-    FastAPI --> ChaosApp
     FastAPI --> SLOEngine
     FastAPI --> OTelSDK
 
+    AMIngest -->|"auto_mitigate=False"| AgentOODA
+    AgentOODA -->|"Synthesize & Guardrail"| LLMAdapter
     AgentOODA -->|"Tool Calling: query_prometheus"| Prom
     AgentOODA -->|"Tool Calling: get_recent_deployments"| ArgoIngest
     AgentOODA -->|"Tool Calling: search_knowledge"| HybridRAG
     PMGen -->|"Re-index Postmortems"| HybridRAG
     ArgoCD -->|"POST /api/v1/webhooks/argocd"| Nginx
+    Alerts -->|"POST /api/v1/webhooks/alertmanager"| Nginx
     FastAPI --> ArgoIngest
     FastAPI --> PMGen
     HybridRAG -->|"Dense HNSW Cosine Search"| PG
     FastAPI -->|"Asyncpg Session & Alembic"| PG
-    FastAPI -->|"Cache & PubSub"| Redis
+    FastAPI -->|"Pub/Sub SSE & Dedup"| Redis
+    ChaosReal -->|"Sync Active State"| Redis
 
     ChaosReal -.-> Cgroups
     ChaosReal -.-> CFS
@@ -724,6 +755,7 @@ flowchart TB
 
     OTelSDK -->|"OTLP / gRPC :4317"| Jaeger
     FastAPI -->|"/metrics"| Prom
+    Prom --> KEDA
     Prom --> Grafana
     Prom --> Alerts
 ```
@@ -1048,7 +1080,7 @@ The project strictly follows the core principles across all 6 pillars of the **C
 | **5. Cost Optimization** | **9.5/10** | • **GPU/CUDA Bloat Elimination**: Official CPU-only PyTorch wheel multi-stage build, shrinking container image footprint to 387 MB compressed (~1.4 GB uncompressed) and virtual environment from ~6 GB to ~1.2 GB.<br>• **Distributed Redis Caching**: Semantic embedding TTL and 5s health check caching shielding databases from connection storms.<br>• **Right-Sized Resource Quotas**: Calibrated CPU and memory requests and limits preventing node overprovisioning. |
 | **6. Sustainability** | **9.2/10** | • **Algorithmic Efficiency & Lean Compute**: High-performance HNSW index coupled with lightweight models (`all-MiniLM-L6-v2`) and controlled trace sampling minimizing idle vCPU watt consumption.<br>• **Minimalist Base Images**: Alpine and Debian Slim base layers discarding unused compile dependencies. |
 
-> **Enterprise Evolution Note:** Distributed tracing with **OpenTelemetry (OTel/Jaeger)** and **Pod Security Standards (PSS Restricted)** have been fully implemented and verified in **v4.0**. Future enterprise horizons include centralized secret store integration (HashiCorp Vault / External Secrets Operator) and native mTLS service mesh.
+> **Enterprise Evolution Note (v5.0):** Distributed tracing with **OpenTelemetry (OTel/Jaeger)**, **Pod Security Standards (PSS Restricted)**, enterprise secret management via **External Secrets Operator (HashiCorp Vault / AWS SM) & SealedSecrets**, **KEDA** SLI-driven autoscaling, closed-loop **Alertmanager** auto-triage, and **STRICT mTLS** service mesh policies are now fully implemented and continuously audited (`SEC-008`, 12/12 PASS).
 
 ---
 

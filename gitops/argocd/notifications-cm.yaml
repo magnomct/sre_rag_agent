@@ -1,0 +1,47 @@
+# ==============================================================================
+# SRE RAG Agent v5.0 — ArgoCD Notifications Webhook Integration
+# Wires ArgoCD sync and degraded health events to /api/v1/webhooks/argocd.
+# Note: $webhook-hmac-secret is resolved at runtime from argocd-notifications-secret.
+# ==============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  service.webhook.sre-rag-webhook: |
+    url: http://sre-rag-api.sre-rag.svc.cluster.local/api/v1/webhooks/argocd
+    headers:
+      - name: Content-Type
+        value: application/json
+      - name: X-ArgoCD-Signature
+        value: $webhook-hmac-secret
+
+  template.sre-rag-deploy-event: |
+    webhook:
+      sre-rag-webhook:
+        method: POST
+        body: |
+          {
+            "app_name": "{{ .app.metadata.name }}",
+            "project": "{{ .app.spec.project }}",
+            "namespace": "{{ .app.spec.destination.namespace }}",
+            "revision": "{{ .app.status.sync.revision }}",
+            "previous_revision": "{{ if gt (len .app.status.history) 1 }}{{ (index .app.status.history (sub (len .app.status.history) 2)).revision }}{{ end }}",
+            "author": "argocd-controller",
+            "commit_message": "GitOps automated sync via ArgoCD",
+            "sync_status": "{{ .app.status.sync.status }}",
+            "health_status": "{{ .app.status.health.status }}"
+          }
+
+  trigger.on-sync-succeeded: |
+    - description: Application synced to target Git revision
+      when: app.status.operationState.phase in ['Succeeded']
+      send:
+        - sre-rag-deploy-event
+
+  trigger.on-health-degraded: |
+    - description: Application health degraded after sync or runtime fault
+      when: app.status.health.status == 'Degraded'
+      send:
+        - sre-rag-deploy-event

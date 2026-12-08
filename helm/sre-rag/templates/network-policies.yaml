@@ -46,6 +46,17 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
+    {{- if .Values.networkPolicy.allowExternalIntegrations }}
+    # Optional egress for OTLP Jaeger, ArgoCD API, and Ollama/Cloud LLM providers
+    - to: []
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 4317
+          protocol: TCP
+        - port: 11434
+          protocol: TCP
+    {{- end }}
 
 ---
 # ============================================================

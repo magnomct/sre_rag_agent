@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = Field(default="sre-rag-api", description="Application name")
-    app_version: str = Field(default="4.1", description="Application version")
+    app_version: str = Field(default="5.0", description="Application version")
     debug: bool = Field(default=False, description="Debug mode")
     environment: str = Field(
         default="development",
@@ -83,6 +83,40 @@ class Settings(BaseSettings):
     argocd_correlation_window_minutes: int = Field(
         default=30,
         description="Lookback window in minutes for alert-to-deployment correlation",
+    )
+
+    # Alertmanager Closed-Loop Webhook (v5.0)
+    alertmanager_webhook_token: str = Field(
+        default="",
+        description="Optional Bearer token required on /api/v1/webhooks/alertmanager",
+    )
+    alert_dedup_ttl_seconds: int = Field(
+        default=300,
+        ge=1,
+        description="Deduplication TTL in seconds for firing Alertmanager fingerprints",
+    )
+
+    # Pluggable LLM Reasoning Adapter (v5.0)
+    llm_provider: str = Field(
+        default="deterministic",
+        description="Reasoning provider: deterministic, ollama, or openai_compat",
+    )
+    llm_base_url: str = Field(
+        default="http://localhost:11434",
+        description="Base URL for Ollama or OpenAI-compatible LLM endpoint",
+    )
+    llm_model: str = Field(
+        default="llama3.1:8b",
+        description="LLM model identifier used when llm_provider is enabled",
+    )
+    llm_api_key: str = Field(
+        default="",
+        description="Optional API key for OpenAI-compatible LLM providers",
+    )
+    llm_timeout_seconds: float = Field(
+        default=8.0,
+        gt=0.0,
+        description="Timeout in seconds for external LLM synthesis before deterministic fallback",
     )
 
     @property

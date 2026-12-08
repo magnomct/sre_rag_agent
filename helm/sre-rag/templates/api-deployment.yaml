@@ -42,12 +42,45 @@ spec:
           envFrom:
             - configMapRef:
                 name: sre-rag-api-config
+          {{- $appSecretName := "sre-rag-app-secrets" }}
+          {{- $pgSecretName := "sre-rag-db-credentials" }}
+          {{- if .Values.externalSecrets.enabled }}
+          {{- $appSecretName = (.Values.externalSecrets.targetSecretName | default "sre-rag-app-secrets") }}
+          {{- $pgSecretName = $appSecretName }}
+          {{- else if .Values.sealedSecrets.enabled }}
+          {{- $appSecretName = (.Values.sealedSecrets.targetSecretName | default "sre-rag-app-secrets") }}
+          {{- $pgSecretName = $appSecretName }}
+          {{- end }}
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: sre-rag-db-credentials
+                  name: {{ $pgSecretName }}
                   key: postgres-password
+                  optional: true
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appSecretName }}
+                  key: redis-password
+                  optional: true
+            - name: ARGOCD_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appSecretName }}
+                  key: argocd-webhook-secret
+                  optional: true
+            - name: ALERTMANAGER_WEBHOOK_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appSecretName }}
+                  key: alertmanager-webhook-token
+                  optional: true
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appSecretName }}
+                  key: llm-api-key
                   optional: true
           resources:
             {{- toYaml .Values.api.resources | nindent 12 }}

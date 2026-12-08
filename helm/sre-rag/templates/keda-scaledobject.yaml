@@ -1,0 +1,31 @@
+{{- if .Values.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: sre-rag-api-sli-scaler
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "sre-rag.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: sre-rag-api
+  pollingInterval: {{ .Values.keda.pollingInterval | default 15 }}
+  cooldownPeriod: {{ .Values.keda.cooldownPeriod | default 180 }}
+  minReplicaCount: {{ .Values.keda.minReplicaCount | default .Values.api.autoscaling.minReplicas }}
+  maxReplicaCount: {{ .Values.keda.maxReplicaCount | default .Values.api.autoscaling.maxReplicas }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress | default "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090" | quote }}
+        metricName: sre_rag_http_rps
+        query: 'sum(rate(http_requests_total{namespace="{{ .Values.global.namespace }}"}[2m]))'
+        threshold: {{ .Values.keda.rpsThreshold | default "50" | quote }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress | default "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090" | quote }}
+        metricName: sre_rag_p95_latency_seconds
+        query: 'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace="{{ .Values.global.namespace }}"}[2m])) by (le))'
+        threshold: {{ .Values.keda.p95LatencyThresholdSeconds | default "0.5" | quote }}
+{{- end }}

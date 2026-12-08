@@ -55,3 +55,12 @@ redis:
   
   persistence:
     size: 5Gi
+
+externalSecrets:
+  enabled: true
+  refreshInterval: "30m"
+  targetSecretName: "sre-rag-app-secrets"
+  remotePath: "secret/data/sre-rag/production"
+  secretStoreRef:
+    name: "vault-cluster-store"
+    kind: "ClusterSecretStore"

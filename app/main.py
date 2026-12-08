@@ -57,6 +57,7 @@ from integrations.argocd import (
     ArgoCDWebhookPayload,
     argocd_store,
 )
+from integrations.alertmanager import alertmanager_handler
 
 # ============================================================
 # Templates & Static Files Setup (Robust Path Resolution)
@@ -188,12 +189,16 @@ async def lifespan(app: FastAPI):
     )
     health_checker.mark_started()
     await init_db()
+    await broadcaster.connect_redis()
+    await real_chaos_orchestrator.sync_state_from_redis()
     logger.info("application_started")
 
     yield
 
     # Shutdown
     logger.info("application_shutting_down")
+    await broadcaster.disconnect_redis()
+    await real_chaos_orchestrator.disconnect_redis()
     await close_db()
 
 
@@ -1129,3 +1134,25 @@ async def simulate_argocd_deploy(
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors()))
     return {"status": "simulated", **event}
+
+
+@app.post("/api/v1/webhooks/alertmanager", status_code=202, tags=["Alertmanager"])
+@limiter.limit("60/minute")
+async def alertmanager_webhook(request: Request):
+    """
+    Receive Prometheus Alertmanager webhooks, deduplicate firing alerts by
+    fingerprint, and trigger HITL-gated OODA triage.
+    """
+    auth_header = request.headers.get("Authorization", "")
+    if not alertmanager_handler.verify_bearer_token(auth_header):
+        raise HTTPException(status_code=401, detail="Invalid or missing Alertmanager bearer token")
+
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Webhook payload must be a JSON object")
+        return await alertmanager_handler.process_webhook(payload)
+    except HTTPException:
+        raise
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
