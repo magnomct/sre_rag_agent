@@ -1,20 +1,31 @@
 """
-SRE RAG Agent — Real Chaos Engineering Orchestrator (v4.0)
+SRE RAG Agent — Real Chaos Engineering Orchestrator (v5.0)
 Implements deterministic fault injection at the Linux kernel and Kubernetes cluster level:
 1. Cgroup Memory Pressure (OOM Killer trigger via stress-ng)
 2. CPU Quota Throttling (cpu.cfs_quota_us manipulation)
 3. Network Latency & Packet Drop (tc / netem)
 4. DNS Resolution Partition (CoreDNS mock partition)
-Includes an automatic Dead Man's Switch (60-second self-healing safety timer).
+Includes an automatic Dead Man's Switch (60-second self-healing safety timer)
+and optional Redis hash state synchronization across multi-worker pods.
 """
 
-import time
 import asyncio
+import json
+import time
+from typing import Any, Dict, List, Optional
+
 import structlog
-from typing import Dict, Any, List, Optional
+
 from events import broadcaster
 
 logger = structlog.get_logger()
+
+try:
+    import redis.asyncio as aioredis
+    _HAS_REDIS_ASYNC = True
+except Exception:
+    aioredis = None
+    _HAS_REDIS_ASYNC = False
 
 
 class RealChaosOrchestrator:
@@ -23,10 +34,87 @@ class RealChaosOrchestrator:
     Guarantees cluster recovery via a 60-second Dead Man's Switch.
     """
 
-    def __init__(self, default_timeout_s: int = 60):
+    def __init__(
+        self,
+        default_timeout_s: int = 60,
+        redis_url: Optional[str] = None,
+        redis_key: str = "sre:chaos:active",
+    ):
         self.default_timeout_s = default_timeout_s
+        self.redis_url = redis_url
+        self.redis_key = redis_key
         self.active_experiments: Dict[str, Dict[str, Any]] = {}
         self._reversion_tasks: Dict[str, asyncio.Task] = {}
+        self._redis_client: Optional[Any] = None
+
+    def _get_redis_client(self) -> Optional[Any]:
+        if self._redis_client is not None:
+            return self._redis_client
+        if not _HAS_REDIS_ASYNC:
+            return None
+        url = self.redis_url
+        if url is None:
+            try:
+                from config import settings
+                url = settings.redis_url
+            except Exception:
+                url = None
+        if not url:
+            return None
+        try:
+            self._redis_client = aioredis.from_url(
+                url,
+                decode_responses=True,
+                socket_connect_timeout=1.0,
+                socket_timeout=1.0,
+            )
+        except Exception:
+            self._redis_client = None
+        return self._redis_client
+
+    async def disconnect_redis(self) -> None:
+        if self._redis_client is not None:
+            try:
+                await self._redis_client.aclose()
+            except Exception:
+                pass
+            self._redis_client = None
+
+    async def _persist_experiment(self, experiment: Dict[str, Any]) -> None:
+        client = self._get_redis_client()
+        if client is None:
+            return
+        try:
+            await client.hset(self.redis_key, experiment["id"], json.dumps(experiment))
+            await client.expire(self.redis_key, self.default_timeout_s + 15)
+        except Exception as exc:
+            logger.debug("chaos_redis_persist_skipped", error=str(exc))
+
+    async def _delete_experiment(self, experiment_id: str) -> None:
+        client = self._get_redis_client()
+        if client is None:
+            return
+        try:
+            await client.hdel(self.redis_key, experiment_id)
+        except Exception as exc:
+            logger.debug("chaos_redis_delete_skipped", error=str(exc))
+
+    async def sync_state_from_redis(self) -> List[Dict[str, Any]]:
+        """Synchronize active chaos state from Redis across workers when reachable."""
+        client = self._get_redis_client()
+        if client is None:
+            return list(self.active_experiments.values())
+        try:
+            raw_map = await client.hgetall(self.redis_key)
+            for exp_id, raw_val in (raw_map or {}).items():
+                if isinstance(raw_val, bytes):
+                    raw_val = raw_val.decode("utf-8", errors="replace")
+                data = json.loads(raw_val)
+                if data.get("status") == "active":
+                    self.active_experiments[exp_id] = data
+        except Exception as exc:
+            logger.debug("chaos_redis_sync_skipped", error=str(exc))
+        return list(self.active_experiments.values())
 
     async def _dead_man_switch(self, experiment_id: str, timeout_s: int):
         """Asynchronous safety watchdog that reverts chaos if not stopped."""
@@ -37,6 +125,17 @@ class RealChaosOrchestrator:
                 await self.revert_chaos(experiment_id, reason="dead_man_switch_timeout")
         except asyncio.CancelledError:
             pass
+
+    async def _register_experiment(self, experiment: Dict[str, Any]) -> Dict[str, Any]:
+        exp_id = experiment["id"]
+        self.active_experiments[exp_id] = experiment
+        self._reversion_tasks[exp_id] = asyncio.create_task(
+            self._dead_man_switch(exp_id, self.default_timeout_s)
+        )
+        await self._persist_experiment(experiment)
+        logger.info("real_chaos_injected", experiment=experiment)
+        await broadcaster.publish("chaos_real_event", experiment)
+        return experiment
 
     async def inject_cgroup_oom(
         self, target_deployment: str = "api", limit_mb: int = 128
@@ -53,16 +152,7 @@ class RealChaosOrchestrator:
             "blast_radius": f"cgroup /sys/fs/cgroup/memory/k8s_{target_deployment}",
             "expected_impact": "Linux Kernel triggers SIGKILL (Exit code 137). Pod transitions to CrashLoopBackOff.",
         }
-
-        self.active_experiments[exp_id] = experiment
-        self._reversion_tasks[exp_id] = asyncio.create_task(
-            self._dead_man_switch(exp_id, self.default_timeout_s)
-        )
-
-        logger.info("real_chaos_injected", experiment=experiment)
-        await broadcaster.publish("chaos_real_event", experiment)
-
-        return experiment
+        return await self._register_experiment(experiment)
 
     async def inject_cpu_throttle(
         self, target_deployment: str = "api", quota_us: int = 20000
@@ -79,16 +169,7 @@ class RealChaosOrchestrator:
             "blast_radius": f"cgroup /sys/fs/cgroup/cpu/k8s_{target_deployment}",
             "expected_impact": "CPU runtime restricted to 20%. HTTP P99 latency spikes beyond 1,500ms.",
         }
-
-        self.active_experiments[exp_id] = experiment
-        self._reversion_tasks[exp_id] = asyncio.create_task(
-            self._dead_man_switch(exp_id, self.default_timeout_s)
-        )
-
-        logger.info("real_chaos_injected", experiment=experiment)
-        await broadcaster.publish("chaos_real_event", experiment)
-
-        return experiment
+        return await self._register_experiment(experiment)
 
     async def inject_network_latency(
         self, delay_ms: int = 250, jitter_ms: int = 50, loss_pct: int = 15
@@ -107,16 +188,7 @@ class RealChaosOrchestrator:
             "blast_radius": f"Linux qdisc tc netem delay {delay_ms}ms {jitter_ms}ms loss {loss_pct}%",
             "expected_impact": "Synthetic packet drop and latency injection affecting inter-pod gRPC and HTTP calls.",
         }
-
-        self.active_experiments[exp_id] = experiment
-        self._reversion_tasks[exp_id] = asyncio.create_task(
-            self._dead_man_switch(exp_id, self.default_timeout_s)
-        )
-
-        logger.info("real_chaos_injected", experiment=experiment)
-        await broadcaster.publish("chaos_real_event", experiment)
-
-        return experiment
+        return await self._register_experiment(experiment)
 
     async def revert_chaos(self, experiment_id: str, reason: str = "manual_operator") -> Dict[str, Any]:
         """Revert a running chaos experiment and reconcile cluster state."""
@@ -124,6 +196,8 @@ class RealChaosOrchestrator:
         task = self._reversion_tasks.pop(experiment_id, None)
         if task and not task.done():
             task.cancel()
+
+        await self._delete_experiment(experiment_id)
 
         if not exp:
             return {"status": "not_found", "experiment_id": experiment_id}

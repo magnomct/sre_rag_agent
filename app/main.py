@@ -188,12 +188,16 @@ async def lifespan(app: FastAPI):
     )
     health_checker.mark_started()
     await init_db()
+    await broadcaster.connect_redis()
+    await real_chaos_orchestrator.sync_state_from_redis()
     logger.info("application_started")
 
     yield
 
     # Shutdown
     logger.info("application_shutting_down")
+    await broadcaster.disconnect_redis()
+    await real_chaos_orchestrator.disconnect_redis()
     await close_db()
 
 
