@@ -85,6 +85,17 @@ class Settings(BaseSettings):
         description="Lookback window in minutes for alert-to-deployment correlation",
     )
 
+    # Alertmanager Closed-Loop Webhook (v5.0)
+    alertmanager_webhook_token: str = Field(
+        default="",
+        description="Optional Bearer token required on /api/v1/webhooks/alertmanager",
+    )
+    alert_dedup_ttl_seconds: int = Field(
+        default=300,
+        ge=1,
+        description="Deduplication TTL in seconds for firing Alertmanager fingerprints",
+    )
+
     @property
     def postgres_dsn(self) -> str:
         return (
