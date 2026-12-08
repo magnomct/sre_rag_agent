@@ -1,0 +1,12 @@
+{{- if .Values.serviceMesh.mtlsStrict }}
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: sre-rag-strict-mtls
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "sre-rag.labels" . | nindent 4 }}
+spec:
+  mtls:
+    mode: STRICT
+{{- end }}

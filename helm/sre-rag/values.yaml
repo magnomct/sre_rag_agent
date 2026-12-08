@@ -154,3 +154,21 @@ sealedSecrets:
   enabled: false
   targetSecretName: "sre-rag-app-secrets"
   encryptedData: {}
+
+# ----- KEDA Event-Driven SLI Autoscaling (v5.0) -----
+keda:
+  enabled: false
+  pollingInterval: 15
+  cooldownPeriod: 180
+  minReplicaCount: 2
+  maxReplicaCount: 12
+  prometheusAddress: "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"
+  rpsThreshold: "50"
+  p95LatencyThresholdSeconds: "0.5"
+
+# ----- Service Mesh & Network Policy Extensions (v5.0) -----
+serviceMesh:
+  mtlsStrict: false
+
+networkPolicy:
+  allowExternalIntegrations: false

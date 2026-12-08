@@ -56,3 +56,28 @@ def test_helm_sealed_secrets_optional_and_prod_values_contain_zero_plaintext_sec
     serialized = yaml.safe_dump(prod_values).lower()
     for forbidden in ("sre_password", "am-token", "sk-", "ghp_"):
         assert forbidden not in serialized
+
+
+def test_helm_template_keda_hpa_mutual_exclusion_and_mtls():
+    docs = render_helm(
+        "keda.enabled=true",
+        "api.autoscaling.enabled=true",
+        "serviceMesh.mtlsStrict=true",
+    )
+    kinds = [d["kind"] for d in docs]
+    assert "ScaledObject" in kinds
+    assert "PeerAuthentication" in kinds
+    assert "HorizontalPodAutoscaler" not in kinds
+
+    scaled = next(d for d in docs if d["kind"] == "ScaledObject")
+    assert scaled["apiVersion"] == "keda.sh/v1alpha1"
+    assert scaled["spec"]["scaleTargetRef"]["name"] == "sre-rag-api"
+    assert len(scaled["spec"]["triggers"]) >= 2
+
+    peer = next(d for d in docs if d["kind"] == "PeerAuthentication")
+    assert peer["spec"]["mtls"]["mode"] == "STRICT"
+
+    default_docs = render_helm("keda.enabled=false", "api.autoscaling.enabled=true")
+    default_kinds = [d["kind"] for d in default_docs]
+    assert "HorizontalPodAutoscaler" in default_kinds
+    assert "ScaledObject" not in default_kinds
