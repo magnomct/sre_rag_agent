@@ -1,0 +1,44 @@
+# ==============================================================================
+# SRE RAG Agent v5.0 — Declarative ArgoCD GitOps Application
+# ==============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sre-rag-agent
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: sre-rag-api
+    app.kubernetes.io/part-of: sre-incident-lab
+    app.kubernetes.io/version: "5.0"
+  annotations:
+    notifications.argoproj.io/subscribe.on-sync-succeeded.sre-rag-webhook: ""
+    notifications.argoproj.io/subscribe.on-health-degraded.sre-rag-webhook: ""
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/magnomct/sre_rag_agent.git
+    targetRevision: main
+    path: helm/sre-rag
+    helm:
+      releaseName: sre-rag
+      valueFiles:
+        - values.yaml
+        - values-prod.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sre-rag
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m
