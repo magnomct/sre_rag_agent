@@ -13,6 +13,7 @@ import structlog
 
 from agent.approval import approval_gate
 from agent.correlator import correlate_changes_to_alert
+from agent.llm_provider import LLMReasoningProvider
 from agent.tools import (
     ALLOWED_MITIGATION_ACTIONS,
     execute_mitigation,
@@ -263,12 +264,37 @@ class SREAgent:
             suspected_change=suspected_change,
             correlation=correlation,
         )
+        reasoning_source = "deterministic"
+        guardrail_triggered = False
+
+        if settings.llm_provider != "deterministic":
+            provider = LLMReasoningProvider()
+            llm_decision = await provider.synthesize_decision(
+                {
+                    "incident_query": incident_query,
+                    "k8s_status": k8s_status,
+                    "suspected_change": suspected_change,
+                    "knowledge": knowledge,
+                }
+            )
+            reasoning_source = llm_decision["reasoning_source"]
+            guardrail_triggered = llm_decision["guardrail_triggered"]
+            if llm_decision["reasoning_source"] not in ("deterministic", "deterministic_fallback"):
+                plan = {
+                    "root_cause": llm_decision["root_cause"],
+                    "selected_action": llm_decision["selected_action"],
+                    "target_resource": llm_decision["target_resource"],
+                    "recommended_command": plan["recommended_command"],
+                    "confidence_score": llm_decision["confidence_score"],
+                }
+
         root_cause = plan["root_cause"]
         selected_action = plan["selected_action"]
         target_resource = plan["target_resource"]
         recommended_command = plan["recommended_command"]
         if selected_action not in ALLOWED_MITIGATION_ACTIONS:
             selected_action = "restart_deployment"
+            guardrail_triggered = True
 
         thought_decide = (
             f"Root cause formulated: '{root_cause}'. Selected mitigation action: "
@@ -360,6 +386,8 @@ class SREAgent:
             "suspected_change": suspected_change,
             "correlation_score": correlation["correlation_score"],
             "causal_evidence": correlation["causal_evidence"],
+            "reasoning_source": reasoning_source,
+            "guardrail_triggered": guardrail_triggered,
             "duration_seconds": elapsed,
             "timeline": timeline,
         }
