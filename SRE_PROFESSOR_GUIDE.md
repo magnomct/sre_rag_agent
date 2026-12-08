@@ -1,4 +1,4 @@
-# 🧑‍🏫 Guia de Estudo: Laboratório de Produção SRE & DevOps (v4.0)
+# 🧑‍🏫 Guia de Estudo: Laboratório de Produção SRE & DevOps (v5.0)
 
 Olá, engenheiro! Seja muito bem-vindo ao nosso **Guia Definitivo de Estudos e Testes de SRE**.
 
@@ -24,7 +24,9 @@ Lembre-se do mantra fundamental de SRE:
 10. [O Catálogo de 16 Cenários, Runbooks em 5 Fases e a Base de Conceitos SRE (v3.3)](#10-o-catálogo-de-16-cenários-runbooks-em-5-fases-e-a-base-de-conceitos-sre-v33)
 11. [Quick Wins & Hardening — A Fundação Técnica da v3.5](#11-quick-wins--hardening--a-fundação-técnica-da-v34)
 12. [A Era dos Agentes Autônomos, Busca Híbrida e Chaos Real no Kernel (v4.0)](#12-a-era-dos-agentes-autônomos-busca-híbrida-e-chaos-real-no-kernel-v40)
-13. [Conclusão do Professor](#13-conclusão-do-professor)
+13. [Correlação Causal ArgoCD, Tokenizador Técnico & Gate HITL (v4.1)](#13-correlação-causal-argocd-tokenizador-técnico--gate-hitl-v41)
+14. [Escala Enterprise: Closed-Loop GitOps, LLM Guardrails, ESO, KEDA & Zero-Trust mTLS (v5.0)](#14-escala-enterprise-closed-loop-gitops-llm-guardrails-eso-keda--zero-trust-mtls-v50)
+15. [Conclusão do Professor](#15-conclusão-do-professor)
 
 ---
 
@@ -521,10 +523,51 @@ O Helm Chart da aplicação foi endurecido segundo o perfil mais restritivo do K
 
 ---
 
-## 13. Conclusão do Professor
+## 13. Correlação Causal ArgoCD, Tokenizador Técnico & Gate HITL (v4.1)
 
-Parabéns pelo empenho nos estudos! A Engenharia de Confiabilidade de Sites é uma das áreas mais nobres e desafiadoras da computação moderna. Dominar métricas de MTTD/MTTR, automação resiliente e engenharia do caos controlada colocará você entre os profissionais mais bem preparados do mercado.
+A versão 4.1 responde à pergunta que todo engenheiro SRE faz em um incidente: *"O que mudou nos últimos minutos antes do alerta disparar?"*
 
-A v3.5 demonstra que **qualidade de software e segurança não são tarefas separadas** — elas são construídas incrementalmente, com critérios claros de aceite e validação automatizada. Cada melhoria desta versão foi guiada por um plano detalhado e validada por um script de verificação que certifica todos os 12 critérios antes do merge.
+### 13.1 Ingestão de Mudanças ArgoCD & Correlação Causal (`app/integrations/argocd.py`, `app/agent/correlator.py`)
+- **Webhook Autenticado por HMAC-SHA256:** O endpoint `POST /api/v1/webhooks/argocd` valida a assinatura criptográfica sobre os bytes brutos do payload antes de qualquer parsing JSON e registra cada deploy na tabela `deployment_changes`.
+- **Anti-Falso-Rollback:** Durante o ciclo OODA, `correlate_changes_to_alert()` cruza janela temporal, namespace, estado `Degraded` e diff do commit antes de sugerir `argocd app rollback`. Se o incidente for um pico orgânico de tráfego/memória sem mudança correlacionada, o agente evita rollbacks desnecessários.
+
+### 13.2 Tokenizador Técnico SRE & Loop Contínuo de Postmortems (`app/rag/tokenizer.py`, `app/rag/postmortem_generator.py`)
+- **Preservação de Sinais Literais:** `tokenize_technical()` preserva `exit_code=137`, nomes de pods com hífens e hashes SHA no BM25Okapi, somado à busca estratificada (`hybrid_search_stratified()`) que destaca *"O que deu certo na última vez"* nos Postmortems históricos.
+- **Memória Organizacional Viva:** Ao exportar um Postmortem (`POST /api/v1/postmortems/generate`), o documento Markdown é re-indexado imediatamente no `pgvector` HNSW e no BM25.
+
+### 13.3 Máquina de Estados Human-in-the-Loop (`app/agent/approval.py`)
+- Com `require_human_approval=True` (padrão e obrigatório em produção), até mesmo `auto_mitigate=true` é interceptado no estado `pending_approval` (`agent_approvals`), exigindo aprovação ou rejeição explícita no War Room (`[Aprovar e Executar]` / `[Rejeitar]`) com auditoria `SEC-007`.
+
+---
+
+## 14. Escala Enterprise: Closed-Loop GitOps, LLM Guardrails, ESO, KEDA & Zero-Trust mTLS (v5.0)
+
+A versão 5.0 eleva o laboratório ao padrão de arquitetura corporativa multi-réplica, fechando o ciclo entre observabilidade, IA segura e GitOps declarativo:
+
+### 14.1 Multi-Worker SSE & Chaos Distribuído via Redis Pub/Sub (`app/events.py`, `app/chaos_real.py`)
+- Em produção com múltiplos workers Uvicorn (`--workers 2`) ou várias réplicas no Kubernetes, eventos SSE em memória local não alcançam navegadores conectados a outros pods.
+- Na v5.0, o `EventBroadcaster` faz fan-out via Redis Pub/Sub (`sre:events:stream`) e o orquestrador de caos espelha experimentos ativos no hash `sre:chaos:active` (preservando o Dead Man's Switch de 60s e fallback gracioso em memória se o Redis cair).
+
+### 14.2 Auto-Triagem Closed-Loop do Alertmanager (`app/integrations/alertmanager.py`)
+- Alertas críticos de Burn Rate são roteados do Alertmanager para `POST /api/v1/webhooks/alertmanager` com autenticação Bearer em tempo constante (`hmac.compare_digest`).
+- **Proteção contra Tempestades de Alertas:** Deduplicação atômica por `fingerprint` (`SET NX EX` no Redis + TTL local), limpeza automática em notificações `resolved` e disparo assíncrono do ciclo OODA **sempre com `auto_mitigate=False`** (invariância estrita HITL).
+
+### 14.3 Adaptador LLM Plugável com Guardrail Anti-Alucinação (`app/agent/llm_provider.py`)
+- Suporta **Ollama** local (`llama3.2` / `qwen2.5`), APIs **OpenAI-compatible** e síntese determinística offline.
+- **Defesa contra Alucinação:** `enforce_action_guardrail()` bloqueia qualquer comando sugerido fora da whitelist `ALLOWED_MITIGATION_ACTIONS`, fazendo fallback determinístico imediato em caso de timeout ou JSON malformado.
+
+### 14.4 GitOps Declarativo, External Secrets (ESO/Vault), KEDA & `STRICT` mTLS
+- **ArgoCD GitOps (`gitops/argocd/`):** Manifesto declarativo `Application` (`selfHeal`, `prune`) e `argocd-notifications-cm` com assinatura HMAC-SHA256.
+- **Zero Segredos em Texto Plano:** Templates Helm `ExternalSecret` (ESO / HashiCorp Vault / AWS Secrets Manager) e Bitnami `SealedSecret`, mantendo `values-prod.yaml` limpo.
+- **KEDA SLI Autoscaling & Zero-Trust Mesh:** `ScaledObject` escalando pods por PromQL (RPS > 50 e P95 > 0.5s) com **exclusão mútua automática do HPA nativo** (`api-hpa.yaml`) para evitar *controller thrashing*, somado a Istio `PeerAuthentication` (`mtls.mode: STRICT`).
+- **Contrato OpenAPI & Auditoria `SEC-008`:** Testes de contrato/fuzzing (`tests/test_openapi_contract.py`), hooks `.pre-commit-config.yaml`, **82/82 testes `pytest`**, **12/12 PASS no `scripts/test_agent.py`** (`SEC-001`..`SEC-008`) e **12/12 PASS no `scripts/verify_v5.0.sh`**.
+
+---
+
+## 15. Conclusão do Professor
+
+Parabéns pelo empenho nos estudos! A Engenharia de Confiabilidade de Sites é uma das áreas mais nobres e desafiadoras da computação moderna. Dominar métricas de MTTD/MTTR, automação resiliente com salvaguardas HITL, observabilidade tridimensional e engenharia do caos controlada colocará você entre os profissionais mais bem preparados do mercado.
+
+A jornada até a **v5.0.0** demonstra que **qualidade de software, segurança DevSecOps e IA confiável não são tarefas separadas** — elas são construídas incrementalmente, com guardrails determinísticos, critérios objetivos de aceite e validação automatizada ponta a ponta antes de cada release.
 
 Consulte este guia sempre que tiver dúvidas sobre a arquitetura. Bons estudos e boas simulações! 🚀
