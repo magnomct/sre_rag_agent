@@ -40,10 +40,10 @@
 
 | Tag | Description | Digest |
 |---|---|---|
-| `carlosmagnogcs/sre-rag-api:5.0` | **Official v5.0.0 Release** (Closed-Loop Alertmanager Triage, Pluggable LLM Guardrails, Redis Multi-Worker SSE, ESO/KEDA/mTLS) | `pending publish` |
+| `carlosmagnogcs/sre-rag-api:5.0` | **Official v5.0.0 Release** (Closed-Loop Alertmanager Triage, Pluggable LLM Guardrails, Redis Multi-Worker SSE, ESO/KEDA/mTLS) | `sha256:55535c0e...` |
 | `carlosmagnogcs/sre-rag-api:4.1` | Previous v4.1.0 Release (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `sha256:e4967d28...` |
 | `carlosmagnogcs/sre-rag-api:4.0` | Previous v4.0.0 Release (Autonomous Agent, pgvector, Real Chaos, OpenTelemetry) | `sha256:5b094a17...` |
-| `carlosmagnogcs/sre-rag-api:latest` | Current latest published production image (v4.1.0; v5.0 ready to publish) | `sha256:e4967d28...` |
+| `carlosmagnogcs/sre-rag-api:latest` | Current latest published production release (v5.0.0) | `sha256:55535c0e...` |
 
 ---
 
@@ -63,7 +63,7 @@ docker run -d \
   -e POSTGRES_PASSWORD=your_password \
   -e REDIS_HOST=redis \
   -e REDIS_PORT=6379 \
-  carlosmagnogcs/sre-rag-api:4.1
+  carlosmagnogcs/sre-rag-api:5.0
 ```
 
 ### Option 2: Complete Local Stack (Docker Compose)
