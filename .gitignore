@@ -161,7 +161,6 @@ graphify*/
 # Local Session Memory (not pushed)
 memory.md
 
-# Superpowers local workspace state & plans (not pushed)
-.superpowers/
-superpowers/
-docs/superpowers/
+# Superpowers local workspace state (not pushed; docs/superpowers/plans is tracked)
+/.superpowers/
+/superpowers/

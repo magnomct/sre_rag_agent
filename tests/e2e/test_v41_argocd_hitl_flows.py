@@ -46,6 +46,8 @@ def test_v41_esm_modules_expose_sse_api_and_terminal_hooks():
     assert agent_js.status_code == 200
     assert "escapeHtml" in agent_js.text
     assert "agent-approval-box" in agent_js.text
+    assert "normalizeWhatWorked" in agent_js.text
+    assert "approved_by" in agent_js.text
 
     terminal_js = client.get("/static/js/modules/terminal.js")
     assert terminal_js.status_code == 200

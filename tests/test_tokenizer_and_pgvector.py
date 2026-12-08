@@ -327,3 +327,34 @@ def test_pgvector_probe_ttl_recovery_and_empty_table_guard(monkeypatch):
     monkeypatch.setattr(hybrid_vector_store, "_pgvector_available", False)
     assert hybrid_vector_store._probe_pgvector() is False
     assert connect_calls == 3
+
+
+@pytest.mark.asyncio
+async def test_init_db_acquires_pg_advisory_lock_on_postgresql(monkeypatch):
+    """Verify init_db serializes multi-worker DDL with pg_advisory_xact_lock on PostgreSQL."""
+    executed_sql: list[str] = []
+
+    class FakeConn:
+        async def execute(self, stmt, *args, **kwargs):
+            executed_sql.append(str(stmt))
+
+        async def run_sync(self, fn):
+            return None
+
+    class FakeBeginCtx:
+        async def __aenter__(self):
+            return FakeConn()
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    fake_engine = MagicMock()
+    fake_engine.dialect.name = "postgresql"
+    fake_engine.begin.side_effect = lambda: FakeBeginCtx()
+    monkeypatch.setattr(database, "engine", fake_engine)
+
+    ok = await database.init_db()
+    assert ok is True
+    advisory_calls = [s for s in executed_sql if "pg_advisory_xact_lock" in s]
+    assert len(advisory_calls) == 2
+    assert any("CREATE EXTENSION IF NOT EXISTS vector" in s for s in executed_sql)
