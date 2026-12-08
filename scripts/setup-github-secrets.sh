@@ -105,6 +105,14 @@ set_secret "PAGERDUTY_KEY" \
     "Service Key do PagerDuty para alertas críticos (SEV-1)" \
     "production"
 
+set_secret "ARGOCD_WEBHOOK_SECRET" \
+    "Segredo HMAC-SHA256 compartilhado para validação de webhooks do ArgoCD (/api/v1/webhooks/argocd)" \
+    "production"
+
+set_secret "ALERTMANAGER_WEBHOOK_TOKEN" \
+    "Bearer token para autenticação do Alertmanager em /api/v1/webhooks/alertmanager" \
+    "production"
+
 # ── Resumo ────────────────────────────────────────────────────
 echo -e "${GREEN}=== Configuração concluída! ===${NC}"
 echo ""

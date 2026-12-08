@@ -138,3 +138,19 @@ monitoring:
     enabled: true
     interval: 15s
     scrapeTimeout: 10s
+
+# ----- External Secrets Operator / Vault (v5.0) -----
+externalSecrets:
+  enabled: false
+  refreshInterval: "1h"
+  targetSecretName: "sre-rag-app-secrets"
+  remotePath: "secret/data/sre-rag/prod"
+  secretStoreRef:
+    name: "vault-cluster-store"
+    kind: "ClusterSecretStore"
+
+# ----- Bitnami Sealed Secrets (v5.0) -----
+sealedSecrets:
+  enabled: false
+  targetSecretName: "sre-rag-app-secrets"
+  encryptedData: {}
