@@ -45,3 +45,11 @@ A partir da versão 4.0, o laboratório expõe a rota `GET /api/v1/slo/error-bud
   - `healthy`: Burn rate normal, budget preservado.
   - `warning`: Burn rate elevado, atenção operacional recomendada.
   - `critical`: Risco iminente de violação de SLA — acionamento de políticas de freeze de deploy.
+
+## Autoscaling Orientado a SLIs (KEDA) & Auto-Triagem de Burn Rate (v5.0)
+
+Na versão 5.0, os SLIs deixam de ser apenas observacionais e passam a acionar elasticidade e diagnóstico closed-loop:
+- **KEDA `ScaledObject` (`helm/sre-rag/templates/keda-scaledobject.yaml`):** Quando `keda.enabled=true` (excluindo mutuamente o HPA nativo baseado apenas em CPU/memória), o KEDA escala os pods da API diretamente a partir de dois triggers PromQL:
+  1. **Throughput SLI:** `sum(rate(http_requests_total{job="sre-rag-api"}[1m])) > 50` (RPS por réplica).
+  2. **Tail Latency SLI (P95):** `histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job="sre-rag-api"}[2m])) by (le)) > 0.5` (500ms).
+- **Roteamento Closed-Loop no Alertmanager (`monitoring/alertmanager/alertmanager.yml`):** Violações de Burn Rate `severity="critical"` são encaminhadas automaticamente para `POST /api/v1/webhooks/alertmanager` com autenticação Bearer, deduplicação por `fingerprint` e abertura imediata de investigação OODA retida em `pending_approval` (HITL) no War Room.

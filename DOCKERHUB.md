@@ -1,16 +1,23 @@
-# SRE RAG Agent — Autonomous SRE Platform & Incident Simulation Lab (v4.1)
+# SRE RAG Agent — Enterprise Autonomous SRE Platform & Closed-Loop GitOps Lab (v5.0)
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/carlosmagnogcs/sre-rag-api)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
-[![Version](https://img.shields.io/badge/version-4.1.0-blue)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
+[![Version](https://img.shields.io/badge/version-5.0.0-blue)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
 [![Image Size](https://img.shields.io/badge/image%20size-387%20MB%20(compressed)%20%2F%20~1.4%20GB-brightgreen)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
 [![Well-Architected](https://img.shields.io/badge/Well--Architected-9.65%2F10-purple)](https://github.com/magnomct/sre_rag_agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**SRE RAG Agent v4.1** extends the autonomous SRE platform with **ArgoCD Change Correlation** (HMAC-verified deployment ingestion + temporal/diff scoring), a **Technical SRE Tokenizer & Stratified Post-Mortem Retrieval** (*"What worked last time"*), a persistent **Human-in-the-Loop (HITL) Approval Gate**, and **Continuous Post-Mortem Export & RAG Re-indexing**, building on the OODA agent, `pgvector` hybrid search, kernel-level chaos engineering, and OpenTelemetry tracing.
+**SRE RAG Agent v5.0** elevates the autonomous SRE platform to enterprise scale with **Closed-Loop Alertmanager Webhook Auto-Triage** (fingerprint storm deduplication + mandatory HITL gating), a **Pluggable LLM Reasoning Provider** (Ollama / OpenAI-compatible + `ALLOWED_MITIGATION_ACTIONS` anti-hallucination guardrail), **Multi-Worker Distributed SSE & Chaos State** via Redis Pub/Sub, **Declarative ArgoCD GitOps**, **External Secrets Operator (Vault/ESO) & SealedSecrets**, and **KEDA SLI Autoscaling + STRICT mTLS Zero-Trust Mesh**.
 
 ---
 
-## 🚀 What's New in Version 4.1
+## 🚀 What's New in Version 5.0
+
+- 🔔 **Closed-Loop Alertmanager Auto-Triage**: Constant-time Bearer-authenticated `POST /api/v1/webhooks/alertmanager` deduplicates firing alerts by `fingerprint` via Redis `SET NX EX` (with in-memory fallback) and dispatches background OODA diagnosis strictly enforcing `auto_mitigate=False` (`pending_approval` HITL gate).
+- 🧠 **Pluggable LLM Adapter & Action Guardrails**: Supports local **Ollama**, **OpenAI-compatible** APIs, and deterministic offline synthesis with `enforce_action_guardrail()` blocking hallucinated commands outside `ALLOWED_MITIGATION_ACTIONS` and falling back cleanly on timeouts.
+- 📡 **Multi-Worker Distributed SSE & Chaos**: Fan-out across Uvicorn/Kubernetes replicas via Redis Pub/Sub (`sre:events:stream`) and distributed chaos tracking (`sre:chaos:active`) preserving the 60-second Dead Man's Switch.
+- ♾️ **GitOps, ESO/Vault, KEDA & Zero-Trust mTLS**: Declarative ArgoCD `Application` + HMAC Notifications (`gitops/argocd/`), Helm templates for `ExternalSecret`, `SealedSecret`, KEDA `ScaledObject` (with automatic HPA mutual exclusion), Istio `PeerAuthentication` (`STRICT` mTLS), OpenAPI contract fuzzing, and `SEC-008` (**12/12 PASS** in `scripts/test_agent.py`).
+
+## 🚀 Version 4.1 Highlights
 
 - 🔗 **ArgoCD Change Correlation Engine**: HMAC-SHA256 webhook ingestion (`/api/v1/webhooks/argocd`), optional ArgoCD API poller, and lab simulator persisted to PostgreSQL (`deployment_changes`). The OODA loop correlates deployment windows, namespaces, and diff keywords before proposing rollbacks, preventing false positives on organic spikes.
 - 🔎 **Technical SRE Tokenizer & Stratified Post-Mortem Search**: Preserves exact kernel/Kubernetes tokens (`exit_code=137`, pod names, hashes) in BM25Okapi alongside `pgvector` HNSW dense vectors (`document_chunks`) and FlashRank re-ranking, surfacing historical *"What worked last time"* sections from Post-Mortems.
@@ -33,9 +40,10 @@
 
 | Tag | Description | Digest |
 |---|---|---|
-| `carlosmagnogcs/sre-rag-api:4.1` | **Official v4.1.0 Release** (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `sha256:e4967d28...` |
+| `carlosmagnogcs/sre-rag-api:5.0` | **Official v5.0.0 Release** (Closed-Loop Alertmanager Triage, Pluggable LLM Guardrails, Redis Multi-Worker SSE, ESO/KEDA/mTLS) | `pending publish` |
+| `carlosmagnogcs/sre-rag-api:4.1` | Previous v4.1.0 Release (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `sha256:e4967d28...` |
 | `carlosmagnogcs/sre-rag-api:4.0` | Previous v4.0.0 Release (Autonomous Agent, pgvector, Real Chaos, OpenTelemetry) | `sha256:5b094a17...` |
-| `carlosmagnogcs/sre-rag-api:latest` | Current latest production release (v4.1.0) | `sha256:e4967d28...` |
+| `carlosmagnogcs/sre-rag-api:latest` | Current latest published production image (v4.1.0; v5.0 ready to publish) | `sha256:e4967d28...` |
 
 ---
 
@@ -88,6 +96,7 @@ Access the services:
 | `/api/v1/agent/remediations` | `GET` | Lists HITL remediation approval requests (`pending_approval` / `executed` / `rejected`) |
 | `/api/v1/agent/remediations/{id}/approve` | `POST` | Approves and executes a gated HITL remediation plan |
 | `/api/v1/agent/remediations/{id}/reject` | `POST` | Rejects a proposed remediation plan without cluster mutation |
+| `/api/v1/webhooks/alertmanager` | `POST` | Receives Bearer-authenticated Alertmanager webhooks with fingerprint dedup & HITL OODA triage |
 | `/api/v1/webhooks/argocd` | `POST` | Receives HMAC-SHA256 verified ArgoCD deployment events |
 | `/api/v1/argocd/deployments` | `GET` | Queries recent ArgoCD deployment changes within correlation window |
 | `/api/v1/postmortems/generate` | `POST` | Generates Markdown Post-Mortem and re-indexes it into Hybrid RAG |

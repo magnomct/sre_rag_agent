@@ -332,6 +332,85 @@ class SRETestAgent:
             details=details,
         ))
 
+    def audit_v5_gitops_and_secrets_compliance(self):
+        """SEC-008: Audit ESO/GitOps secret hygiene, Alertmanager bearer auth, and LLM whitelist guardrails."""
+        import yaml
+        from agent.llm_provider import LLMReasoningProvider
+        from agent.tools import ALLOWED_MITIGATION_ACTIONS
+
+        orig_am_token = getattr(self.settings, "alertmanager_webhook_token", "")
+        failures = []
+
+        try:
+            # (a) Zero non-empty plaintext credentials in helm/sre-rag/values-prod.yaml
+            prod_file = REPO_DIR / "helm" / "sre-rag" / "values-prod.yaml"
+            if not prod_file.exists():
+                failures.append("missing helm/sre-rag/values-prod.yaml")
+            else:
+                prod_raw = prod_file.read_text(encoding="utf-8")
+                prod_doc = yaml.safe_load(prod_raw) or {}
+                if not (prod_doc.get("externalSecrets") or {}).get("enabled"):
+                    failures.append("externalSecrets.enabled is not true in values-prod.yaml")
+                for bad_lit in ("sre_password", "sk-", "ghp_", "am-token"):
+                    if bad_lit in prod_raw.lower():
+                        failures.append(f"plaintext credential marker '{bad_lit}' found in values-prod.yaml")
+
+            # (b) Alertmanager webhook must reject unauthorized requests when token is set
+            self.settings.alertmanager_webhook_token = "sec008-am-secret"
+            am_res = self.client.post(
+                "/api/v1/webhooks/alertmanager",
+                json={"status": "firing", "alerts": []},
+                headers={"Authorization": "Bearer wrong-token"},
+            )
+            if am_res.status_code != 401:
+                failures.append(f"Alertmanager bad token returned HTTP {am_res.status_code} (expected 401)")
+
+            # (c) LLMReasoningProvider guardrail must reject non-whitelisted destructive actions
+            provider = LLMReasoningProvider(provider="deterministic")
+            guarded = provider.enforce_action_guardrail(
+                {
+                    "root_cause": "Hallucinated test",
+                    "selected_action": "kubectl_delete_all_namespaces",
+                    "target_resource": "cluster",
+                    "confidence_score": 0.99,
+                },
+                has_suspected_change=False,
+            )
+            if not guarded.get("guardrail_triggered") or guarded.get("selected_action") not in ALLOWED_MITIGATION_ACTIONS:
+                failures.append("LLM guardrail failed to block unapproved destructive action")
+
+            # (d) ArgoCD GitOps manifests exist without embedded literal secrets
+            app_manifest = REPO_DIR / "gitops" / "argocd" / "application.yaml"
+            notif_manifest = REPO_DIR / "gitops" / "argocd" / "notifications-cm.yaml"
+            if not app_manifest.exists() or not notif_manifest.exists():
+                failures.append("missing gitops/argocd manifests")
+            else:
+                notif_txt = notif_manifest.read_text(encoding="utf-8")
+                if "$webhook-hmac-secret" not in notif_txt:
+                    failures.append("notifications-cm.yaml does not reference $webhook-hmac-secret")
+        finally:
+            self.settings.alertmanager_webhook_token = orig_am_token
+
+        if not failures:
+            status = "PASS"
+            actual = "ESO active in prod values; Alertmanager 401 enforced; LLM whitelist active; GitOps secret-free"
+            details = "Zero plaintext secrets in prod Helm/GitOps manifests, Alertmanager bearer token verified, and LLM anti-hallucination guardrail active."
+        else:
+            status = "FAIL"
+            actual = "; ".join(failures)
+            details = "One or more v5.0 GitOps/Secrets/LLM security guardrails failed."
+
+        self.results.append(AuditResult(
+            test_id="SEC-008",
+            category="Security",
+            name="GitOps Secret Hygiene, Alertmanager Auth & LLM Guardrails",
+            description="Verifies ExternalSecrets in values-prod.yaml, HTTP 401 on unauthorized Alertmanager webhooks, LLM action whitelist enforcement, and secret-free GitOps manifests.",
+            target_threshold="Zero plaintext secrets + Alertmanager 401 + LLM whitelist + GitOps $webhook-hmac-secret",
+            actual_value=actual,
+            status=status,
+            details=details,
+        ))
+
     # =========================================================================
     # Performance Battery
     # =========================================================================
@@ -456,6 +535,7 @@ class SRETestAgent:
         self.audit_docker_security()
         self.audit_cve_dependencies_and_k8s_hardening()
         self.audit_argocd_and_hitl_guardrails()
+        self.audit_v5_gitops_and_secrets_compliance()
 
         # Performance
         self.benchmark_healthcheck_ttl()

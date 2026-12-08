@@ -3,7 +3,7 @@
 # =============================================================
 
 .PHONY: help build push deploy cluster-create cluster-delete port-forward \
-        lint test test-audit setup slo-status load-test clean
+        lint test test-audit contract-test verify-v5 setup slo-status load-test clean
 
 CLUSTER_NAME  := sre-rag
 NAMESPACE     := sre-rag
@@ -78,6 +78,12 @@ test: ## Run unit tests
 
 test-audit: ## Run continuous security & performance audit agent
 	PYTHONPATH=app ./app/.venv/bin/python3 scripts/test_agent.py
+
+contract-test: ## Run OpenAPI contract & schema fuzz tests
+	PYTHONPATH=.:app ./app/.venv/bin/pytest tests/test_openapi_contract.py -v
+
+verify-v5: ## Run full v5.0.0 acceptance verification gate
+	@bash scripts/verify_v5.0.sh
 
 eval: ## Run SRE-Eval benchmark evaluation
 	PYTHONPATH=.:app ./app/.venv/bin/python tests/eval/evaluator.py

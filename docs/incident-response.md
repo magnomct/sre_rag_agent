@@ -44,22 +44,24 @@ Para comprovar a resiliência do sistema e o funcionamento do fluxo de SRE, o la
 5. **Recuperação:** A API volta a processar requests com HTTP 200. O Burn rate diminui e os alertas se auto-resolvem (Resolved) no Alertmanager.
 
 
-## Resposta Autônoma a Incidentes com o Agente SRE, Correlação ArgoCD & HITL (v4.1)
+## Resposta Autônoma Closed-Loop com Alertmanager, Agente SRE, Correlação ArgoCD & HITL (v5.0)
 
-A versão 4.1 evolui o suporte à resposta automatizada via **Agente SRE com Ciclo OODA**, combinando correlação causal com deploys do ArgoCD, recuperação estratificada de Postmortems históricos e salvaguarda obrigatória **Human-in-the-Loop (HITL)**:
+A versão 5.0 consolida a resposta closed-loop via **Webhook do Alertmanager + Agente SRE OODA**, combinando correlação causal com deploys do ArgoCD, adaptador LLM com guardrails determinísticos, recuperação estratificada de Postmortems históricos e salvaguarda obrigatória **Human-in-the-Loop (HITL)**:
 
-1. **Acionamento:** O agente pode ser acionado via War Room UI ou API no endpoint `POST /api/v1/agent/diagnose`:
+1. **Acionamento Automático (Closed-Loop) ou Interativo:**
+   - **Auto-Triagem via Alertmanager (`POST /api/v1/webhooks/alertmanager`):** Quando um alerta crítico de SLO Burn Rate dispara, o Alertmanager notifica a API com Bearer Token (`ALERTMANAGER_WEBHOOK_TOKEN`). O `AlertmanagerWebhookHandler` deduplica tempestades de alertas por `fingerprint` (Redis `SET NX EX` + fallback em memória), limpa fingerprints em eventos `resolved` e agenda o diagnóstico OODA em background **forçando `auto_mitigate=False`**.
+   - **Acionamento Manual / War Room (`POST /api/v1/agent/diagnose`):**
    ```bash
    curl -X POST "http://localhost:8080/api/v1/agent/diagnose" \
      -H "Content-Type: application/json" \
      -d '{"query": "Pod crashed with CrashLoopBackOff and exit_code=137 after deployment", "auto_mitigate": false, "namespace": "sre-rag"}'
    ```
-2. **Ciclo OODA com Correlação Causal e Histórico:**
+2. **Ciclo OODA com Correlação Causal, LLM Guardrail e Histórico:**
    - **Observe:** Consulta métricas ativas no Prometheus, eventos recentes do Kubernetes e deploys recentes do ArgoCD (`get_recent_deployments` alimentado por `/api/v1/webhooks/argocd`).
    - **Orient:** Executa busca híbrida estratificada (`search_knowledge` com tokenizador técnico `tokenize_technical`, `pgvector` HNSW + BM25 + FlashRank) separando **Runbooks** e **Postmortems** (*"O que deu certo na última vez"*).
-   - **Decide:** Executa `correlate_changes_to_alert()` pontuando janela temporal, namespace e diff do deploy antes de propor `argocd app rollback`. Se não houver mudança suspeita recente, recomenda mitigação orgânica em vez de falso rollback.
+   - **Decide:** Executa `correlate_changes_to_alert()` e sintetiza o plano via `LLMReasoningProvider` (`deterministic`, `ollama` ou `openai_compat`), aplicando `enforce_action_guardrail()` contra `ALLOWED_MITIGATION_ACTIONS` (com fallback determinístico em caso de timeout ou ação não homologada).
    - **Act (HITL Gate):** Com `require_human_approval=True` (padrão) ou em produção, mesmo `auto_mitigate=true` é interceptado como `pending_approval`, exigindo aprovação explícita no War Room ou via API:
      - Aprovar e executar: `POST /api/v1/agent/remediations/{approval_id}/approve`
      - Rejeitar com motivo: `POST /api/v1/agent/remediations/{approval_id}/reject`
 3. **Continuous Postmortem Loop:** Ao concluir o incidente, `POST /api/v1/postmortems/generate` (ou o botão **Exportar Postmortem** no War Room) gera o relatório Markdown e re-indexa imediatamente seus chunks no motor Híbrido + BM25.
-4. **Streaming em Tempo Real:** Operadores acompanham `agent_stream`, `argocd_deploy`, `approval_update` e `postmortem_generated` ao vivo no War Room via `GET /api/v1/events/stream`.
+4. **Streaming Multi-Worker em Tempo Real:** Operadores acompanham `agent_stream`, `argocd_deploy`, `approval_update` e `postmortem_generated` ao vivo no War Room via `GET /api/v1/events/stream`, sincronizado entre múltiplas réplicas pelo Redis Pub/Sub (`sre:events:stream`).

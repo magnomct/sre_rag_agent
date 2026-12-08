@@ -182,3 +182,19 @@ This document tracks the complications, architecture decisions, and challenges o
 - **The Solution:**
   - **Stateful HITL Gate & Continuous Post-Mortem Loop (`app/agent/approval.py`, `app/rag/postmortem_generator.py`):** Enforces `require_human_approval=True` (and mandatory gating in production) creating auditable `agent_approvals` records, XSS-escaped Approve/Reject/Export Post-Mortem controls in `agent.js`, instant RAG/BM25 re-indexing on export, and automated `SEC-007` verification (**11/11 PASS**).
   - **Capture-Phase Terminal History & Full SSE Dispatch (`terminal.js`, `sse.js`):** Attached a capture-phase `keydown` listener (`true`) recording `localStorage` history (`ArrowUp`/`ArrowDown`) and `Tab` completion before `dashboard.js` clears the input, and wired `agent_stream`, `argocd_deploy`, `approval_update`, and `postmortem_generated` SSE events.
+
+## 24. Multi-Replica SSE/Chaos Coherence via Redis Pub/Sub & Alertmanager Storm Deduplication (v5.0)
+- **The Problem:**
+  1. *Per-Worker Memory Silos Across Uvicorn Processes & Pods:* Under multi-worker (`--workers > 1`) or multi-replica Kubernetes deployments, an in-process `EventBroadcaster` only delivered live OODA SSE cards to clients pinned to the exact worker executing the diagnosis, while active kernel chaos state remained invisible across sibling workers.
+  2. *Alertmanager Webhook Storms & Unattended Mitigation Risk:* During high burn-rate incidents, Alertmanager repeatedly emits firing notifications for the same `fingerprint`, risking duplicate concurrent OODA runs or unintended automated cluster mutations.
+- **The Solution:**
+  - **Distributed Redis Pub/Sub Fan-Out (`app/events.py`, `app/chaos_real.py`):** Bridged `EventBroadcaster` to Redis Pub/Sub channel `sre:events:stream` via a background lifespan listener and mirrored active experiments into Redis hash `sre:chaos:active` (retaining the local 60-second Dead Man's Switch and zero-downtime in-memory fallback when Redis is absent).
+  - **Idempotent Auto-Triage with Strict HITL Invariance (`app/integrations/alertmanager.py`):** Enforced constant-time Bearer authentication (`hmac.compare_digest`), atomic `fingerprint` deduplication (`SET NX EX` in Redis + memory TTL), automatic cleanup on `resolved` payloads, and hardcoded `auto_mitigate=False` so automated alert triage always lands in `pending_approval`.
+
+## 25. Pluggable LLM Anti-Hallucination Guardrails, Twin-Autoscaler Exclusion & ESO Secret Hygiene (v5.0)
+- **The Problem:**
+  1. *LLM Command Hallucinations & Inference Timeouts:* Integrating live generative backends (`Ollama` or `OpenAI-compatible` APIs) into the OODA `DECIDE` phase introduces risks of malformed JSON outputs, network timeouts during active outages, or hallucinated destructive commands outside approved runbooks.
+  2. *Twin-Autoscaler Thrashing & Plaintext GitOps Values:* Activating a KEDA `ScaledObject` alongside a native Kubernetes `HorizontalPodAutoscaler` causes two HPA controllers to fight over replica counts, while static passwords in `values-prod.yaml` violate Zero-Trust GitOps secret hygiene.
+- **The Solution:**
+  - **Deterministic Action Whitelist & Timeout Fallback (`app/agent/llm_provider.py`):** Built `enforce_action_guardrail()` restricting LLM recommendations strictly to `ALLOWED_MITIGATION_ACTIONS`, paired with bounded async timeouts and seamless fallback to the deterministic synthesizer whenever an upstream model times out or proposes an unapproved command.
+  - **Helm HPA/KEDA Mutual Exclusion, ESO/SealedSecrets & `SEC-008` Audit:** Gated `api-hpa.yaml` with `and .Values.api.autoscaling.enabled (not .Values.keda.enabled)`, replaced plaintext production secrets with `ExternalSecret` (HashiCorp Vault / AWS SM) and Bitnami `SealedSecret` templates, added Istio `PeerAuthentication` (`STRICT` mTLS), and codified continuous verification in `SEC-008` (**12/12 PASS** in `scripts/test_agent.py`).
