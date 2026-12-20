@@ -92,7 +92,7 @@ Access the services:
 | `/startup` | `GET` | Kubernetes Startup Probe |
 | `/metrics` | `GET` | Prometheus RED metrics (`http_requests_total`, latency histograms) |
 | `/api/v1/slo/error-budget` | `GET` | Real-time SLO availability, budget consumption & burn rate |
-| `/api/v1/agent/diagnose` | `POST` | Dispatches Autonomous SRE OODA Agent investigation with ArgoCD correlation |
+| `/api/v1/agent/diagnose` | `POST` | Dispatches Autonomous SRE OODA Agent investigation with ArgoCD correlation, LLM guardrails & HITL Gate |
 | `/api/v1/agent/remediations` | `GET` | Lists HITL remediation approval requests (`pending_approval` / `executed` / `rejected`) |
 | `/api/v1/agent/remediations/{id}/approve` | `POST` | Approves and executes a gated HITL remediation plan |
 | `/api/v1/agent/remediations/{id}/reject` | `POST` | Rejects a proposed remediation plan without cluster mutation |
@@ -108,7 +108,7 @@ Access the services:
 
 ## 🏛️ Well-Architected Compliance
 
-The v4.0 architecture has been comprehensively self-assessed across all 6 pillars of the **Cloud Well-Architected Framework** with an average score of **9.65/10 (96.5%)**:
+The v5.0 architecture has been comprehensively self-assessed across all 6 pillars of the **Cloud Well-Architected Framework** with an average score of **9.65/10 (96.5%)**:
 - **Operational Excellence:** 9.8 / 10
 - **Security & DevSecOps:** 9.8 / 10
 - **Reliability (SRE):** 9.9 / 10

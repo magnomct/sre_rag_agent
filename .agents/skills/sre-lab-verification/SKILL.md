@@ -9,14 +9,14 @@ description: >-
 # SRE Lab Full-Stack Verification Runbook
 
 ## 1. Offline Gate
-- Run `bash scripts/verify_v4.1.sh` and `helm lint helm/sre-rag/`.
+- Run `bash scripts/verify_v5.0.sh` (12/12 checks incl. OpenAPI contract tests & `SEC-008`) and `helm lint helm/sre-rag/`.
 
 ## 2. Docker Compose (`pgvector:pg15` + Redis + Jaeger + Nginx)
 - Check port `8000` availability before starting `proxy`; if occupied on host, test Nginx via an ephemeral container on `sre_rag_proxy_net` mapped to another host port (e.g., `-p 8089:80`).
 - Database credentials: `POSTGRES_USER=sre_user`, `POSTGRES_DB=sre_rag`.
 - Verify `vector` extension and HNSW index on `document_chunks`:
   `docker compose exec -T postgres psql -U sre_user -d sre_rag -c "\d document_chunks"`
-- Verify live SSE (`/api/v1/events/stream`) and Jaeger services (`http://localhost:16686/api/services`).
+- Verify live SSE (`/api/v1/events/stream`), closed-loop Alertmanager webhook dedup (`POST /api/v1/webhooks/alertmanager`), and Jaeger services (`http://localhost:16686/api/services`).
 
 ## 3. Kind + Helm PSS Restricted
 - Create `sre-rag` namespace and `secret/sre-rag-db-credentials` (`postgres-password`) before or alongside install.

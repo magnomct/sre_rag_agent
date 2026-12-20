@@ -107,15 +107,15 @@ Este projeto evoluiu de um protótipo para um **Laboratório de Engenharia SRE d
    - **Terminal SRE de Auditoria em Tempo Real**: Interface estilo macOS no dashboard com stream ao vivo de logs coloridos (`[ATIVADO]`, `[500 INJETADO]`, `[DESATIVADO]`).
    - Métricas Prometheus dedicadas (`sre_rag_chaos_injections_total`, `sre_rag_chaos_active`).
 
-3. **🧠 Motor RAG com Embeddings Vetoriais Reais (`app/rag/`)**:
-   - Substituição de buscas sintéticas por embeddings reais com `sentence-transformers` (`all-MiniLM-L6-v2`, 384 dimensões).
-   - Indexador de seções hierárquicas em markdown com cache local persistido em disco (`index_store.json`, 141 chunks).
-   - 8 Runbooks completos de padrão Google SRE (`docs/runbooks/`) e 3 Postmortems históricos (`docs/postmortems/`) com Análise de 5 Porquês e itens de ação.
-   - Fallback offline transparente: consultas executam em ~20ms mesmo sem conectividade com o Redis local.
+3. **🧠 Motor RAG Híbrido 3-Stage com Embeddings Reais (`app/rag/`)**:
+   - Embeddings densos reais com `sentence-transformers` (`all-MiniLM-L6-v2`, 384 dimensões) persistidos em `pgvector` HNSW + busca léxica `BM25Okapi` com tokenizador técnico (`tokenize_technical`) + re-ranking neural **FlashRank**.
+   - Indexador de seções hierárquicas em markdown com cache local persistido em disco (`index_store.json`, 141+ chunks) e busca estratificada destacando *"O que deu certo na última vez"*.
+   - **16 Runbooks completos** de padrão Google SRE (`docs/runbooks/`), Postmortems históricos (`docs/postmortems/`) com Análise de 5 Porquês e gerador contínuo de Postmortems com re-indexação automática (`/api/v1/postmortems/generate`).
+   - Fallback offline transparente: consultas executam em ~20ms mesmo sem conectividade com PostgreSQL ou Redis local.
 
 4. **📈 Framework de Avaliação Automatizada (`tests/eval/`)**:
-   - Dataset de benchmark com 10 casos de teste de verdade-terrestre (`benchmark_dataset.json`).
-   - Avaliador matemático calculando **Hit Rate@K** (100%), **MRR** (0.925), **Context Precision** (70%) e **Safety Score** (100%).
+   - Dataset de benchmark expandido com **14 casos de teste** de verdade-terrestre (`benchmark_dataset.json`), incluindo cenários de regressão ArgoCD e sinais do kernel (`exit_code=137`).
+   - Avaliador matemático alcançando **Hit Rate@K** (`100.0%`), **MRR** (`1.000`), **Context Precision** (`80.0%`), **Safety Score** (`100.0%`) e **Composite Score** (`85.2/100`).
    - Geração automática de relatório analítico em [`docs/eval-report.md`](docs/eval-report.md).
 
 5. **🛡️ Endurecimento de Segurança & Swagger Gating**:
@@ -225,58 +225,53 @@ flowchart TB
 
 ---
 
-## ⏱️ Fluxo de Resposta a Incidentes: Interativo vs. Autônomo OODA (v4.0)
+## ⏱️ Fluxo de Resposta a Incidentes: Interativo vs. Closed-Loop OODA + HITL (v5.0)
 
 O laboratório suporta dois fluxos complementares de resposta a incidentes:
 
-### 1. Fluxo Autônomo com o Agente SRE (Ciclo OODA)
-O agente investiga ativamente o cluster via *Tool Calling*, isola a causa raiz e sugere ou executa a mitigação com streaming ao vivo via SSE:
+### 1. Fluxo Closed-Loop com Alertmanager, Correlação ArgoCD, LLM Guardrails & Gate HITL
+Alertas críticos do Alertmanager (ou operadores no War Room) acionam o ciclo OODA com deduplicação por `fingerprint`, correlação causal de deploys ArgoCD, síntese via LLM protegido por whitelist e gate obrigatório **Human-in-the-Loop (HITL)** transmitido via Redis Pub/Sub SSE:
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor SRE as "Operador SRE"
-    participant Dash as "War Room (UI SSE)"
-    participant Agent as "Agente SRE (OODA Loop)"
-    participant Prom as "Prometheus API"
-    participant K8s as "Kubernetes Events"
-    participant RAG as "Hybrid Vector Store"
-    participant Action as "Mitigation Exec"
+    actor AM as "Alertmanager / Operador SRE"
+    participant Dash as "War Room (Multi-Worker SSE)"
+    participant Agent as "Agente SRE (OODA + Correlator)"
+    participant PromArgo as "Prometheus & ArgoCD Store"
+    participant RAG as "Hybrid RAG (pgvector + BM25)"
+    participant LLM as "LLM Provider + Whitelist Guardrail"
+    participant HITL as "HITL Approval Gate & Postmortem"
 
-    SRE->>Dash: "1. Aciona Diagnóstico (ou via Webhook de Alerta)"
-    Dash->>Agent: "POST /api/v1/agent/diagnose"
+    AM->>Agent: "POST /api/v1/webhooks/alertmanager (Dedup) ou /agent/diagnose"
     
     rect rgb(240, 248, 255)
-    Note over Agent,Prom: "Fase 1: OBSERVE (Coleta de Sinais Vitais)"
-    Agent->>Prom: "Tool: query_prometheus(sinais_vitais)"
-    Prom-->>Agent: "P99 > 2.5s, Erros 5xx > 18%, Memória 98%"
-    Agent->>K8s: "Tool: get_k8s_events(pod_logs)"
-    K8s-->>Agent: "Event: OOMKilled, exit code 137"
-    Agent-->>Dash: "SSE: [OBSERVE] Métricas e eventos coletados em tempo real"
+    Note over Agent,PromArgo: "Fase 1: OBSERVE (Telemetria + Deploys Recentes)"
+    Agent->>PromArgo: "Tools: query_prometheus + get_k8s_events + get_recent_deployments"
+    PromArgo-->>Agent: "Erros 5xx / exit_code=137 + Deploy ArgoCD suspeito (rev v5.0-bad)"
+    Agent-->>Dash: "SSE (Redis Pub/Sub): [OBSERVE] Sinais vitais e mudanças coletados"
     end
 
     rect rgb(245, 255, 250)
-    Note over Agent,RAG: "Fase 2: ORIENT (Contextualização com Runbooks)"
-    Agent->>RAG: "Tool: search_runbooks('OOMKilled 137')"
-    RAG-->>Agent: "Runbook: Memory Pressure & Cgroup Limits (Score 0.94)"
-    Agent-->>Dash: "SSE: [ORIENT] Runbook oficial identificado"
+    Note over Agent,RAG: "Fase 2: ORIENT (Busca Estratificada: Runbooks + Postmortems)"
+    Agent->>RAG: "Tool: search_knowledge('CrashLoopBackOff exit_code=137')"
+    RAG-->>Agent: "Runbook oficial + Postmortem ('O que deu certo na última vez')"
+    Agent-->>Dash: "SSE: [ORIENT] Conhecimento estratificado recuperado"
     end
 
     rect rgb(255, 250, 240)
-    Note over Agent: "Fase 3: DECIDE (Isolamento da Causa Raiz)"
-    Agent->>Agent: "Causa Raiz: Limite de cgroup memory insuficiente para pico de carga"
-    Agent-->>Dash: "SSE: [DECIDE] Plano de remediação formulado"
+    Note over Agent,LLM: "Fase 3: DECIDE (Correlação Causal + Guardrail Anti-Alucinação)"
+    Agent->>LLM: "correlate_changes_to_alert() + enforce_action_guardrail()"
+    LLM-->>Agent: "Ação validada em ALLOWED_MITIGATION_ACTIONS (rollback / scale)"
+    Agent-->>Dash: "SSE: [DECIDE] Causa raiz e plano validado"
     end
 
     rect rgb(255, 245, 245)
-    Note over Agent,Action: "Fase 4: ACT (Mitigação & Recuperação)"
-    alt auto_mitigate == True
-        Agent->>Action: "Tool: execute_mitigation(scale/restart)"
-        Action-->>Agent: "Pods reconfigurados com novo limite de memória"
-        Agent-->>Dash: "SSE: [ACT] Mitigação executada com sucesso"
-    else auto_mitigate == False (Human-in-the-Loop)
-        Agent-->>Dash: "SSE: [ACT] Recomendação pronta aguardando aprovação do SRE"
-    end
+    Note over Agent,HITL: "Fase 4: ACT (Gate HITL Obrigatório & Loop de Postmortem)"
+    Agent->>HITL: "Cria registro pending_approval (bloqueia auto_mitigate sem humano)"
+    HITL-->>Dash: "SSE: [ACT] Aguardando [Aprovar e Executar] ou [Rejeitar] no War Room"
+    AM->>HITL: "POST /api/v1/agent/remediations/{id}/approve"
+    HITL-->>Dash: "Mitigação executada + Exportação/Re-indexação de Postmortem"
     end
 ```
 
@@ -285,9 +280,9 @@ Para treinamento humano, o operador diagnostica e resolve os 16 cenários de pro
 
 ---
 
-## 🐒 Engenharia do Caos em Duas Camadas: Aplicação & Kernel Real (v4.0)
+## 🐒 Engenharia do Caos em Duas Camadas: Aplicação & Kernel Distribuído (v5.0)
 
-A plataforma opera com duas camadas complementares de injeção de falhas:
+A plataforma opera com duas camadas complementares de injeção de falhas, sincronizadas entre múltiplos workers via Redis (`sre:chaos:active`):
 
 ```mermaid
 flowchart TD
@@ -297,8 +292,8 @@ flowchart TD
         Mid -->|"Chaos Ativo"| MockErr["Injeta HTTP 500 + Métricas RED + Log Structlog"]
     end
 
-    subgraph Layer2 ["Camada 2: Chaos Real de Baixo Nível (Kernel & Cgroups v4.0)"]
-        Orch["Real Chaos Orchestrator (app/chaos_real.py)"]
+    subgraph Layer2 ["Camada 2: Chaos Real Distribuído (Kernel, Cgroups & Redis State v5.0)"]
+        Orch["Real Chaos Orchestrator (app/chaos_real.py + Redis sre:chaos:active)"]
         Orch -->|"POST /api/v1/chaos/real/cgroup-oom"| CgroupMem["Pressão cgroups v2 memory.max / OOM"]
         Orch -->|"POST /api/v1/chaos/real/cpu-throttle"| CgroupCPU["CFS Scheduler cpu.cfs_quota_us"]
         Orch -->|"POST /api/v1/chaos/real/latency"| TCNet["tc qdisc netem delay 200ms"]
@@ -323,9 +318,9 @@ flowchart TD
 
 ---
 
-## 🧠 Motor de Busca Híbrida 3-Stage (pgvector + BM25 + FlashRank v4.0)
+## 🧠 Motor de Busca Híbrida 3-Stage Estratificada (pgvector + Tech BM25 + FlashRank v5.0)
 
-O pipeline de recuperação vetorial da v4.0 supera as limitações da busca semântica pura ao unir vetores densos com busca esparsa léxica e re-ranking neural:
+O pipeline de recuperação vetorial une vetores densos (`pgvector` HNSW), busca léxica com tokenizador técnico (`tokenize_technical`), estratificação de Postmortems (*"O que deu certo na última vez"*), re-ranking neural e loop contínuo de re-indexação:
 
 ```mermaid
 flowchart TD
@@ -386,49 +381,59 @@ O relatório consolidado é gerado em [`docs/eval-report.md`](docs/eval-report.m
 
 ```
 sre_rag_agent/
-├── app/                         # Aplicação Python & FastAPI Core (v4.0)
-│   ├── agent/                   # Agente SRE Autônomo com Ciclo OODA (v4.0)
+├── app/                         # Aplicação Python & FastAPI Core (v5.0)
+│   ├── agent/                   # Agente SRE Autônomo OODA, Correlator, LLM & HITL
+│   │   ├── approval.py          # Máquina de estados HITL (agent_approvals)
+│   │   ├── correlator.py        # Correlação causal Alerta ↔ Deploy ArgoCD
+│   │   ├── llm_provider.py      # Adaptador Ollama/OpenAI + ALLOWED_MITIGATION_ACTIONS
 │   │   ├── sre_agent.py         # Orquestrador OODA (Observe, Orient, Decide, Act)
-│   │   └── tools.py             # Tool Calling (Prometheus, K8s events, runbooks)
+│   │   └── tools.py             # Tool Calling (Prometheus, K8s events, ArgoCD, RAG)
+│   ├── integrations/            # Conectores Closed-Loop Externos (v4.1 / v5.0)
+│   │   ├── alertmanager.py      # Webhook Alertmanager (Bearer auth, dedup, HITL)
+│   │   └── argocd.py            # Ingestor ArgoCD (Webhook HMAC-SHA256, Poller, Lab Sim)
 │   ├── chaos.py                 # Chaos Monkey 2.0 (Application-level HTTP 500s)
-│   ├── chaos_real.py            # Chaos Real no Kernel (cgroups, CFS, tc netem + Dead Man 60s)
-│   ├── config.py                # Configurações Pydantic V2 SettingsConfigDict
-│   ├── incidents.py             # 16 Cenários de Produção em 4 Níveis de Dificuldade
-│   ├── main.py                  # Servidor API FastAPI, middlewares e rotas v4.0
-│   ├── metrics.py               # Métricas do Prometheus (RED, USE e Chaos)
+│   ├── chaos_real.py            # Chaos Real no Kernel + Redis sre:chaos:active + Dead Man 60s
+│   ├── config.py                # Configurações Pydantic V2 SettingsConfigDict (v5.0)
+│   ├── database.py              # Engine Asyncpg + pg_advisory_xact_lock multi-worker
+│   ├── events.py                # EventBroadcaster SSE + Redis Pub/Sub (sre:events:stream)
 │   ├── healthcheck.py           # Probes K8s com cache TTL de 5s e latência real de DB
-│   ├── rag/                     # Motor de Busca Híbrida 3-Stage (v4.0)
+│   ├── incidents.py             # 16 Cenários de Produção em 4 Níveis de Dificuldade
+│   ├── main.py                  # Servidor API FastAPI, middlewares de segurança e rotas v5.0
+│   ├── metrics.py               # Métricas do Prometheus (RED, USE e Chaos)
+│   ├── migrations/              # Migrações declarativas Alembic (0001..0004)
+│   ├── rag/                     # Motor de Busca Híbrida 3-Stage Estratificada
 │   │   ├── embeddings.py        # Embeddings assíncronos (asyncio.to_thread)
 │   │   ├── engine.py            # Orquestrador RAG com fallback gracioso
 │   │   ├── indexer.py           # Indexador hierárquico de runbooks e postmortems
-│   │   ├── vector_store.py      # pgvector HNSW + BM25Okapi + RRF (k=60) + FlashRank
-│   │   └── models.py            # Modelos Pydantic para documentos e chunks
+│   │   ├── postmortem_generator.py # Exportação Markdown + Re-indexação contínua
+│   │   ├── tokenizer.py         # Tokenizador técnico SRE (exit_code=137, pods, hashes)
+│   │   └── vector_store.py      # pgvector HNSW + BM25Okapi + RRF (k=60) + FlashRank
 │   ├── static/                  # Frontend Modular ES Modules (ESM)
 │   │   ├── css/                 # Folhas de estilo confinadas (dashboard.css)
-│   │   └── js/                  # Módulos ESM (app.js, agent.js, api.js, sse.js, etc.)
+│   │   └── js/                  # Módulos ESM (app.js, agent.js, api.js, sse.js, terminal.js)
 │   ├── telemetry.py             # OpenTelemetry SDK + Tracing Jaeger + Structlog context
-│   └── templates/               # Templates HTML Jinja2 (dashboard.html com War Room OODA)
-├── docs/                        # Documentação Técnica e Arquitetural
+│   └── templates/               # Templates HTML Jinja2 (dashboard.html War Room v5.0)
+├── docs/                        # Documentação Técnica, Planos e Relatórios de Auditoria
 │   ├── runbooks/                # 16 Runbooks completos em 5 fases operacionais
-│   ├── postmortems/             # 3 Postmortems reais com análise de 5 Porquês
-│   ├── architecture.md          # Arquitetura detalhada v4.0 e matriz de endpoints
-│   ├── incident-response.md     # Guia de resposta interativa e autônoma OODA
-│   ├── slo.md                   # Definição de SLOs, Error Budgets e Multi-window Burn Rates
-│   └── eval-report.md           # Relatório da avaliação automatizada de IA (SRE-Eval)
-├── helm/                        # Helm Charts para Kubernetes
-│   └── sre-rag/                 # Chart com HPA, PDB, NetworkPolicies, ServiceMonitor
-├── monitoring/                  # Observabilidade
-│   ├── prometheus/              # Regras de alerta e scrape config
-│   ├── grafana/                 # Dashboards SRE (RED metrics, SLOs, Chaos)
-│   └── alertmanager/            # Configuração de rotas de alerta
-├── tests/                       # Suíte de Testes Automatizados
-│   ├── eval/                    # Benchmark dataset e avaliador
-│   ├── test_chaos.py            # Testes do Chaos Monkey e isolamento
-│   ├── test_incidents.py        # Testes do motor de simulação
-│   └── test_rag.py              # Testes do motor vetorial RAG
-├── Makefile                     # Automação de tarefas
-├── README.md                    # Documentação em Português
-└── README_EN.md                 # Documentação em Inglês
+│   ├── postmortems/             # Postmortems históricos e gerados com 5 Porquês
+│   ├── superpowers/plans/       # Planos técnicos e cronogramas executados (v4.1 / v5.0)
+│   ├── SECURITY_PERF_TEST_REPORT.md # Relatório vivo SEC-001..SEC-008 & PERF-001..004
+│   ├── architecture.md          # Arquitetura detalhada v5.0 e matriz de endpoints
+│   ├── incident-response.md     # Guia closed-loop Alertmanager, OODA, ArgoCD e HITL
+│   ├── result_tests_v5.0.md     # Evidências full-stack (Compose, Kind PSS, Trivy, Docker Hub)
+│   ├── slo.md                   # SLOs, Error Budgets, Burn Rates e triggers KEDA SLI
+│   └── eval-report.md           # Relatório da avaliação automatizada SRE-Eval (14 casos)
+├── gitops/argocd/               # Manifestos GitOps declarativos (Application & Notifications)
+├── helm/sre-rag/                # Helm Chart v0.5.0 (PSS Restricted, ESO, SealedSecrets, KEDA, mTLS)
+├── monitoring/                  # Prometheus, Grafana & Alertmanager closed-loop webhook
+├── scripts/                     # Agente de auditoria (test_agent.py) e verify_v5.0.sh
+├── tests/                       # 82 testes automatizados (Unit, Contract OpenAPI, Helm, E2E)
+├── .pre-commit-config.yaml      # Hooks Supply Chain (ruff, bandit, detect-private-key, node -c)
+├── DOCKERHUB.md                 # Documentação oficial da imagem carlosmagnogcs/sre-rag-api:5.0
+├── SRE_PROFESSOR_GUIDE.md       # Guia didático completo de engenharia SRE (v5.0)
+├── Makefile                     # Automação de build, testes, contrato e verificação v5.0
+├── README.md                    # Documentação bilíngue (PT-BR & EN-US)
+└── tests.pdf                    # Relatório executivo em PDF da homologação v5.0.0
 ```
 
 ---
@@ -460,11 +465,13 @@ Acesse os serviços nos seguintes endereços:
 - **Métricas Prometheus**: [http://localhost:8080/metrics](http://localhost:8080/metrics)
 - **Documentação Swagger (Dev)**: [http://localhost:8080/docs](http://localhost:8080/docs)
 
-### 3. Rodar a Suíte Completa de Testes
+### 3. Rodar a Suíte Completa de Testes & Auditoria v5.0
 ```bash
 make test
+make test-audit
+make verify-v5
 ```
-*Executa os 8 testes unitários e de integração, cobrindo Chaos Monkey, RAG vetorial e simulações.*
+*Executa os **82 testes automatizados** (unitários, integração, contrato OpenAPI, políticas Helm e E2E), as **12 auditorias contínuas** de segurança e performance (`SEC-001`..`SEC-008`, `PERF-001`..`PERF-004`) e o gate de aceite `verify_v5.0.sh` (12/12 PASS).*
 
 ### 4. Deploy no Kubernetes Local (Kind)
 ```bash
@@ -517,16 +524,16 @@ kind delete cluster --name sre-rag
 
 ---
 
-## 🏛️ Avaliação Well-Architected Framework (v4.0)
+## 🏛️ Avaliação Well-Architected Framework (v5.0)
 
-O projeto segue com excelência os 6 pilares do **Cloud Well-Architected Framework** (AWS / Google Cloud / SRE Architecture Framework), alcançando conformidade de **9.65/10 (96.5%)** na release v4.0:
+O projeto segue com excelência os 6 pilares do **Cloud Well-Architected Framework** (AWS / Google Cloud / SRE Architecture Framework), alcançando conformidade autoavaliada de **9.65/10 (96.5%)** consolidada na release **v5.0**:
 
-| Pilar | Nota v4.0 | Implementação no Projeto (Evolução v4.0) |
+| Pilar | Nota v5.0 | Implementação no Projeto (Evolução v5.0) |
 | :--- | :---: | :--- |
-| **1. Excelência Operacional** | **9.8/10** | • **Agente SRE OODA Autônomo**: Ciclo fechado inteligente (*Observe, Orient, Decide, Act*) com Tool Calling nativo (`query_prometheus`, `get_k8s_events`, `search_runbooks`, `execute_mitigation`) e streaming de raciocínio via SSE.<br>• **Observabilidade Tridimensional com OpenTelemetry & Jaeger**: Rastreamento distribuído ponta a ponta com injeção automática de `trace_id` e `span_id` no `structlog`, correlacionando métricas, logs e traces.<br>• **Runbooks Estruturados em 5 Fases**: Guias operacionais para 16 cenários de produção.<br>• **Postmortems Blameless & IaC**: Templates pós-incidente e deploy automatizado via Helm e Terraform. |
-| **2. Segurança & DevSecOps** | **9.8/10** | • **Pod Security Standards (PSS Restricted)**: Manifestos Helm restritivos (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `drop: ["ALL"]` capabilities e `seccompProfile: RuntimeDefault`).<br>• **Isolamento de Rede Zero-Trust Multi-Camadas**: `NetworkPolicies` no Kubernetes e rede `backend_net` interna (`Internal: true`) no Docker Compose isolando PostgreSQL e Redis.<br>• **Sandbox & Anti-RCE**: Validação tipada Pydantic, ORM parametrizado e terminal War Room com casamento rigoroso de comandos sem execução no host.<br>• **Auditoria Contínua DevSecOps & CVE Hardening**: Varreduras automatizadas com Trivy, 10 testes contínuos no `scripts/test_agent.py` (SEC-001 a SEC-006), eliminação de dependências órfãs (`langchain`), mitigação perimetral de ReDoS no Nginx e zero CVEs conhecidas nas dependências pinadas. |
-| **3. Confiabilidade (SRE)** | **9.9/10** | • **Chaos Engineering Real no Kernel & Kubernetes**: Injeção controlada de falhas a nível de cgroup (`cgroup-oom` via `stress-ng`, estrangulamento de CPU CFS e `tc netem` de rede) substituindo simulações sintéticas.<br>• **Blast Radius Control (Dead Man's Switch)**: Temporizador estrito de 60 segundos com reversão automática de segurança de falhas de kernel.<br>• **Cálculo Dinâmico de SLO & Error Budget**: Endpoint `/api/v1/slo/error-budget` calculando disponibilidade em tempo real e ritmo de queima do orçamento.<br>• **Resiliência Multi-Camadas**: Probes (`startup`, `liveness`, `readiness`), HPA, PDB (`minAvailable: 1`) e retentativas exponenciais com `tenacity`. |
-| **4. Eficiência de Performance** | **9.7/10** | • **pgvector HNSW Sub-Milissegundo**: Busca vetorial aproximada no PostgreSQL 15 com complexidade O(log N) e latência < 2ms.<br>• **RAG Híbrido em 3 Estágios com Re-ranking FlashRank**: Fusão RRF (k=60) de busca densa + esparsa (BM25Okapi) re-ordenada por Cross-Encoder neural (score 0.9974 em < 30ms).<br>• **Comunicação em Tempo Real via SSE**: Eliminação de polling ineficiente por stream unidirecional nativo `/api/v1/events/stream` com keep-alive de 15s.<br>• **I/O Assíncrono Não-Bloqueante**: FastAPI ASGI engine com Uvicorn, asyncpg e thread pool para computação de embeddings. |
+| **1. Excelência Operacional** | **9.8/10** | • **Closed-Loop Alertmanager & Agente SRE OODA + HITL**: Auto-triagem de alertas críticos com deduplicação por `fingerprint`, correlação causal de deploys ArgoCD, adaptador LLM com whitelist `ALLOWED_MITIGATION_ACTIONS`, gate obrigatório HITL (`agent_approvals`) e loop contínuo de Postmortems.<br>• **Observabilidade Tridimensional com OpenTelemetry & Jaeger**: Rastreamento distribuído ponta a ponta com injeção automática de `trace_id` e `span_id` no `structlog`, correlacionando métricas, logs e traces.<br>• **GitOps Declarativo & Runbooks em 5 Fases**: Manifestos ArgoCD (`Application` + `Notifications` HMAC) e 16 guias operacionais completos. |
+| **2. Segurança & DevSecOps** | **9.8/10** | • **Pod Security Standards (PSS Restricted) & Zero-Trust Mesh**: Manifestos Helm restritivos (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `drop: ["ALL"]`, `RuntimeDefault`), `NetworkPolicies` e Istio `PeerAuthentication` (`STRICT` mTLS).<br>• **Gestão Corporativa de Segredos (ESO/Vault & SealedSecrets)**: Zero credenciais em texto plano em `values-prod.yaml`, validação HMAC-SHA256 no ArgoCD e Bearer `hmac.compare_digest` no Alertmanager.<br>• **Auditoria Contínua `SEC-008` & Contrato OpenAPI**: Varreduras Trivy (`0` CVEs em `requirements.txt`), **12/12 testes contínuos** no `scripts/test_agent.py` (`SEC-001` a `SEC-008`), fuzzing OpenAPI (`test_openapi_contract.py`) e hooks `.pre-commit-config.yaml`. |
+| **3. Confiabilidade (SRE)** | **9.9/10** | • **Chaos Engineering Real Multi-Worker & Dead Man's Switch**: Falhas reais em cgroups, CFS CPU e `tc netem` sincronizadas no Redis (`sre:chaos:active`) com reversão determinística em 60 segundos.<br>• **Elasticidade Orientada a SLIs com KEDA**: `ScaledObject` escalando réplicas por PromQL (RPS e latência P95) com exclusão mútua automática do HPA nativo (zero *thrashing*).<br>• **Resiliência Multi-Camadas & Multi-Worker**: Advisory locks transacionais (`pg_advisory_xact_lock`), fan-out SSE via Redis Pub/Sub (`sre:events:stream`), PDB (`minAvailable: 1`) e fallbacks graciosos em memória. |
+| **4. Eficiência de Performance** | **9.7/10** | • **pgvector HNSW Sub-Milissegundo**: Busca vetorial aproximada no PostgreSQL 15 com complexidade O(log N) e latência < 2ms.<br>• **RAG Híbrido Estratificado com Tokenizador Técnico & FlashRank**: Fusão RRF (k=60) de busca densa + BM25 técnico (`exit_code=137`) re-ordenada por Cross-Encoder neural (`100%` Hit@K e `1.000` MRR nos 14 cenários do `SRE-Eval`).<br>• **SSE Distribuído & I/O Assíncrono Não-Bloqueante**: Streaming `/api/v1/events/stream`, `asyncpg` e offload em thread pool (`asyncio.to_thread`) para embeddings e busca híbrida. |
 | **5. Otimização de Custos** | **9.5/10** | • **Eliminação de Bloat CUDA/GPU**: Imagem otimizada com PyTorch oficial CPU-only ocupando 387 MB comprimido (~1.4 GB descompactado) e `.venv` de ~6 GB para ~1.2 GB.<br>• **Cache Distribuído de Embeddings & Probes**: Redis com TTL de embeddings e blindagem de 5s para health checks, eliminando sobrecarga no banco.<br>• **Dimensionamento Racional de Recursos**: Requests e Limits calibrados evitando overprovisioning e desperdício de vCPU/memória. |
 | **6. Sustentabilidade** | **9.2/10** | • **Eficiência Algorítmica e Baixo Footprint**: Indexação HNSW de alta performance computacional combinada com modelos compactos (`all-MiniLM-L6-v2`) e amostragem controlada de spans.<br>• **Imagens Base Minimalistas**: Base Alpine e Debian Slim sem dependências compiladas ociosas. |
 
@@ -644,15 +651,15 @@ This project was built and evolved into a **Google SRE-standard Practice and Tra
    - **Live SRE Audit Terminal**: A macOS-styled terminal on the dashboard streaming real-time colored event logs (`[ACTIVATED]`, `[500 INJECTED]`, `[DEACTIVATED]`).
    - Dedicated Prometheus metrics (`sre_rag_chaos_injections_total`, `sre_rag_chaos_active`).
 
-3. **🧠 Vector RAG Knowledge Retrieval Engine (`app/rag/`)**:
-   - Real vector embeddings powered by `sentence-transformers` (`all-MiniLM-L6-v2`, 384 dimensions).
-   - Hierarchical markdown section parser with local disk caching (`index_store.json`, 141 chunks).
-   - 8 comprehensive Google-SRE-grade Runbooks (`docs/runbooks/`) and 3 realistic historical Postmortems (`docs/postmortems/`) featuring 5 Whys analysis and action items.
-   - Seamless offline fallback: queries execute in ~20ms even when local Redis is offline.
+3. **🧠 3-Stage Hybrid Vector RAG Retrieval Engine (`app/rag/`)**:
+   - Real dense vector embeddings powered by `sentence-transformers` (`all-MiniLM-L6-v2`, 384 dimensions) persisted in `pgvector` HNSW + technical `BM25Okapi` lexical scoring (`tokenize_technical`) + **FlashRank** neural cross-encoder re-ranking.
+   - Hierarchical markdown section parser with local disk caching (`index_store.json`, 141+ chunks) and stratified retrieval surfacing *"What worked last time"*.
+   - **16 comprehensive Google-SRE-grade Runbooks** (`docs/runbooks/`), realistic historical Postmortems (`docs/postmortems/`) featuring 5 Whys analysis, and continuous Post-Mortem Markdown generation/re-indexing (`/api/v1/postmortems/generate`).
+   - Seamless offline fallback: queries execute in ~20ms even when PostgreSQL or Redis are offline.
 
 4. **📈 Automated SRE Evaluation Framework (`tests/eval/`)**:
-   - Benchmark dataset with 10 ground-truth test cases (`benchmark_dataset.json`).
-   - Evaluator computing **Hit Rate@K** (100%), **MRR** (0.925), **Context Precision** (70%), and **Safety Score** (100%).
+   - Expanded benchmark dataset with **14 ground-truth test cases** (`benchmark_dataset.json`), covering ArgoCD deployment regressions and exact kernel exit codes (`exit_code=137`).
+   - Evaluator achieving **Hit Rate@K** (`100.0%`), **MRR** (`1.000`), **Context Precision** (`80.0%`), **Safety Score** (`100.0%`), and **Composite Score** (`85.2/100`).
    - Automated report generation in [`docs/eval-report.md`](docs/eval-report.md).
 
 5. **🛡️ Production Security & Swagger Gating**:
@@ -762,58 +769,53 @@ flowchart TB
 
 ---
 
-## ⏱️ Incident Response Lifecycle: Interactive vs. Autonomous OODA (v4.0)
+## ⏱️ Incident Response Lifecycle: Interactive vs. Closed-Loop OODA + HITL (v5.0)
 
 The platform supports two complementary operational response workflows:
 
-### 1. Autonomous SRE Agent Workflow (OODA Loop)
-The agent autonomously investigates telemetry via *Tool Calling*, isolates root causes, and recommends or executes verified mitigations with real-time SSE streaming:
+### 1. Closed-Loop Alertmanager, ArgoCD Correlation, LLM Guardrails & HITL Workflow
+Critical Alertmanager burn-rate alerts (or operators in the War Room) dispatch deduplicated OODA investigations combining causal ArgoCD deployment correlation, whitelist-guarded LLM synthesis, and mandatory **Human-in-the-Loop (HITL)** gating streamed across replicas via Redis Pub/Sub SSE:
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor SRE as "SRE Operator"
-    participant Dash as "War Room (SSE Stream)"
-    participant Agent as "Autonomous SRE Agent"
-    participant Prom as "Prometheus API"
-    participant K8s as "Kubernetes Events"
-    participant RAG as "Hybrid Vector Store"
-    participant Action as "Mitigation Exec"
+    actor AM as "Alertmanager / SRE Operator"
+    participant Dash as "War Room (Multi-Worker SSE)"
+    participant Agent as "Autonomous SRE Agent (OODA)"
+    participant PromArgo as "Prometheus & ArgoCD Store"
+    participant RAG as "Hybrid RAG (pgvector + BM25)"
+    participant LLM as "LLM Provider + Action Guardrail"
+    participant HITL as "HITL Approval Gate & Postmortem"
 
-    SRE->>Dash: "1. Trigger Diagnosis (or via Alert Webhook)"
-    Dash->>Agent: "POST /api/v1/agent/diagnose"
+    AM->>Agent: "POST /api/v1/webhooks/alertmanager (Dedup) or /agent/diagnose"
     
     rect rgb(240, 248, 255)
-    Note over Agent,Prom: "Stage 1: OBSERVE (Telemetry Harvesting)"
-    Agent->>Prom: "Tool: query_prometheus(vital_signs)"
-    Prom-->>Agent: "P99 > 2.5s, 5xx Rate > 18%, Memory 98%"
-    Agent->>K8s: "Tool: get_k8s_events(pod_logs)"
-    K8s-->>Agent: "Event: OOMKilled, exit code 137"
-    Agent-->>Dash: "SSE: [OBSERVE] Live telemetry and event stream"
+    Note over Agent,PromArgo: "Stage 1: OBSERVE (Telemetry + Recent Deployments)"
+    Agent->>PromArgo: "Tools: query_prometheus + get_k8s_events + get_recent_deployments"
+    PromArgo-->>Agent: "5xx / exit_code=137 + Suspect ArgoCD Deploy (rev v5.0-bad)"
+    Agent-->>Dash: "SSE (Redis Pub/Sub): [OBSERVE] Vital signs and changes harvested"
     end
 
     rect rgb(245, 255, 250)
-    Note over Agent,RAG: "Stage 2: ORIENT (Runbook Contextualization)"
-    Agent->>RAG: "Tool: search_runbooks('OOMKilled 137')"
-    RAG-->>Agent: "Runbook: Memory Pressure & Cgroup Limits (Score 0.94)"
-    Agent-->>Dash: "SSE: [ORIENT] Authoritative runbook mapped"
+    Note over Agent,RAG: "Stage 2: ORIENT (Stratified Lookup: Runbooks + Postmortems)"
+    Agent->>RAG: "Tool: search_knowledge('CrashLoopBackOff exit_code=137')"
+    RAG-->>Agent: "Authoritative Runbook + Postmortem ('What worked last time')"
+    Agent-->>Dash: "SSE: [ORIENT] Stratified operational context mapped"
     end
 
     rect rgb(255, 250, 240)
-    Note over Agent: "Stage 3: DECIDE (Root Cause Isolation)"
-    Agent->>Agent: "Root Cause: Insufficient cgroup memory limit for peak traffic"
-    Agent-->>Dash: "SSE: [DECIDE] Mitigation plan selected"
+    Note over Agent,LLM: "Stage 3: DECIDE (Causal Correlation + Anti-Hallucination Guardrail)"
+    Agent->>LLM: "correlate_changes_to_alert() + enforce_action_guardrail()"
+    LLM-->>Agent: "Action verified against ALLOWED_MITIGATION_ACTIONS"
+    Agent-->>Dash: "SSE: [DECIDE] Root cause and validated plan selected"
     end
 
     rect rgb(255, 245, 245)
-    Note over Agent,Action: "Stage 4: ACT (Mitigation & Recovery)"
-    alt auto_mitigate == True
-        Agent->>Action: "Tool: execute_mitigation(scale/restart)"
-        Action-->>Agent: "Pods restarted with expanded memory limits"
-        Agent-->>Dash: "SSE: [ACT] Mitigation executed successfully"
-    else auto_mitigate == False (Human-in-the-Loop)
-        Agent-->>Dash: "SSE: [ACT] Recommendation ready for operator approval"
-    end
+    Note over Agent,HITL: "Stage 4: ACT (Mandatory HITL Gate & Postmortem Loop)"
+    Agent->>HITL: "Creates pending_approval record (blocks unattended auto_mitigate)"
+    HITL-->>Dash: "SSE: [ACT] Awaiting [Approve & Execute] or [Reject] in War Room"
+    AM->>HITL: "POST /api/v1/agent/remediations/{id}/approve"
+    HITL-->>Dash: "Mitigation executed + Continuous Postmortem export & re-index"
     end
 ```
 
@@ -822,9 +824,9 @@ For human learning, operators diagnose and solve the 16 production scenarios, tr
 
 ---
 
-## 🐒 Dual-Layer Chaos Engineering: Application & Real Kernel (v4.0)
+## 🐒 Dual-Layer Chaos Engineering: Application & Distributed Kernel Chaos (v5.0)
 
-The platform operates across two complementary fault injection layers:
+The platform operates across two complementary fault injection layers, synchronized across workers via Redis (`sre:chaos:active`):
 
 ```mermaid
 flowchart TD
@@ -834,8 +836,8 @@ flowchart TD
         Mid -->|"Chaos Active"| MockErr["Inject HTTP 500 + RED Metrics + Structlog"]
     end
 
-    subgraph Layer2 ["Layer 2: Low-Level Real Chaos (Kernel & Cgroups v4.0)"]
-        Orch["Real Chaos Orchestrator (app/chaos_real.py)"]
+    subgraph Layer2 ["Layer 2: Distributed Low-Level Chaos (Kernel, Cgroups & Redis State v5.0)"]
+        Orch["Real Chaos Orchestrator (app/chaos_real.py + Redis sre:chaos:active)"]
         Orch -->|"POST /api/v1/chaos/real/cgroup-oom"| CgroupMem["cgroups v2 memory.max / OOM Killer"]
         Orch -->|"POST /api/v1/chaos/real/cpu-throttle"| CgroupCPU["CFS Scheduler cpu.cfs_quota_us Throttling"]
         Orch -->|"POST /api/v1/chaos/real/latency"| TCNet["tc qdisc netem delay 200ms"]
@@ -860,9 +862,9 @@ flowchart TD
 
 ---
 
-## 🧠 3-Stage Hybrid Retrieval Engine (pgvector + BM25 + FlashRank v4.0)
+## 🧠 3-Stage Stratified Hybrid Retrieval Engine (pgvector + Tech BM25 + FlashRank v5.0)
 
-The v4.0 retrieval pipeline transcends pure semantic search limitations by uniting dense embeddings with sparse lexical scoring and cross-encoder re-ranking:
+The retrieval pipeline unites dense `pgvector` HNSW cosine search, technical `BM25Okapi` tokenization (`tokenize_technical`), stratified Post-Mortem lookup (*"What worked last time"*), cross-encoder neural re-ranking, and continuous Post-Mortem re-indexing:
 
 ```mermaid
 flowchart TD
@@ -923,49 +925,59 @@ A consolidated report is written to [`docs/eval-report.md`](docs/eval-report.md)
 
 ```
 sre_rag_agent/
-├── app/                         # Python Application & FastAPI Core (v4.0)
-│   ├── agent/                   # Autonomous SRE Agent with OODA Loop (v4.0)
+├── app/                         # Python Application & FastAPI Core (v5.0)
+│   ├── agent/                   # Autonomous SRE OODA Agent, Correlator, LLM & HITL
+│   │   ├── approval.py          # Stateful HITL Approval Gate (agent_approvals)
+│   │   ├── correlator.py        # Causal Alert ↔ ArgoCD Deployment Correlator
+│   │   ├── llm_provider.py      # Pluggable Ollama/OpenAI Adapter + Action Guardrail
 │   │   ├── sre_agent.py         # OODA Orchestrator (Observe, Orient, Decide, Act)
-│   │   └── tools.py             # Tool Calling (Prometheus, K8s events, runbooks)
+│   │   └── tools.py             # Tool Calling (Prometheus, K8s events, ArgoCD, RAG)
+│   ├── integrations/            # External Closed-Loop Integrations (v4.1 / v5.0)
+│   │   ├── alertmanager.py      # Alertmanager Webhook (Bearer auth, dedup, HITL)
+│   │   └── argocd.py            # ArgoCD Ingestor (HMAC-SHA256 Webhook, Poller, Sim)
 │   ├── chaos.py                 # Chaos Monkey 2.0 (Application-level HTTP 500s)
-│   ├── chaos_real.py            # Real Kernel Chaos (cgroups, CFS, tc netem + Dead Man 60s)
-│   ├── config.py                # Pydantic V2 SettingsConfigDict configurations
-│   ├── incidents.py             # 16 Production Scenarios across 4 Tiers
-│   ├── main.py                  # Main API FastAPI server, middlewares & v4.0 routes
-│   ├── metrics.py               # Prometheus metrics (RED, USE, and Chaos)
+│   ├── chaos_real.py            # Real Kernel Chaos + Redis sre:chaos:active + Dead Man 60s
+│   ├── config.py                # Pydantic V2 SettingsConfigDict configurations (v5.0)
+│   ├── database.py              # Asyncpg engine + multi-worker pg_advisory_xact_lock
+│   ├── events.py                # EventBroadcaster SSE + Redis Pub/Sub (sre:events:stream)
 │   ├── healthcheck.py           # K8s probes with 5s TTL cache & real database latency
-│   ├── rag/                     # 3-Stage Hybrid Retrieval Engine (v4.0)
+│   ├── incidents.py             # 16 Production Scenarios across 4 Tiers
+│   ├── main.py                  # FastAPI server, security middlewares & v5.0 routes
+│   ├── metrics.py               # Prometheus metrics (RED, USE, and Chaos)
+│   ├── migrations/              # Declarative Alembic schema migrations (0001..0004)
+│   ├── rag/                     # 3-Stage Stratified Hybrid Retrieval Engine
 │   │   ├── embeddings.py        # Asynchronous embeddings (asyncio.to_thread)
 │   │   ├── engine.py            # RAG orchestrator with graceful in-memory fallback
 │   │   ├── indexer.py           # Hierarchical indexer for runbooks & postmortems
-│   │   ├── vector_store.py      # pgvector HNSW + BM25Okapi + RRF (k=60) + FlashRank
-│   │   └── models.py            # Pydantic schemas for documents and chunks
+│   │   ├── postmortem_generator.py # Markdown Post-Mortem export + live re-indexing
+│   │   ├── tokenizer.py         # Technical SRE tokenizer (exit_code=137, pods, hashes)
+│   │   └── vector_store.py      # pgvector HNSW + BM25Okapi + RRF (k=60) + FlashRank
 │   ├── static/                  # Modular Frontend (ES Modules - ESM)
 │   │   ├── css/                 # Flexbox confined stylesheet (dashboard.css)
-│   │   └── js/                  # ESM modules (app.js, agent.js, api.js, sse.js, etc.)
+│   │   └── js/                  # ESM modules (app.js, agent.js, api.js, sse.js, terminal.js)
 │   ├── telemetry.py             # OpenTelemetry SDK + Jaeger Tracing + Structlog context
-│   └── templates/               # Jinja2 HTML templates (dashboard.html with War Room OODA)
-├── docs/                        # Technical & Architectural Documentation
+│   └── templates/               # Jinja2 HTML templates (dashboard.html War Room v5.0)
+├── docs/                        # Technical Documentation, Plans & Audit Reports
 │   ├── runbooks/                # 16 comprehensive 5-phase incident runbooks
-│   ├── postmortems/             # 3 real-world postmortems with 5 Whys analysis
-│   ├── architecture.md          # In-depth v4.0 architecture & endpoints matrix
-│   ├── incident-response.md     # Interactive and autonomous OODA response guide
-│   ├── slo.md                   # SLOs, Error Budgets and Multi-window Burn Rates specification
-│   └── eval-report.md           # Automated AI evaluation report (SRE-Eval)
-├── helm/                        # Kubernetes Helm Charts
-│   └── sre-rag/                 # Production chart with HPA, PDB, NetworkPolicies
-├── monitoring/                  # Observability
-│   ├── prometheus/              # Alert rules & Prometheus scrape configuration
-│   ├── grafana/                 # Dashboards (RED metrics, SLOs, Chaos)
-│   └── alertmanager/            # Routing configuration for incident alerts
-├── tests/                       # Automated Test Suite
-│   ├── eval/                    # Benchmark dataset & evaluator
-│   ├── test_chaos.py            # Chaos Monkey lifecycle & isolation tests
-│   ├── test_incidents.py        # Simulation lifecycle tests
-│   └── test_rag.py              # Vector RAG tests
-├── Makefile                     # Task automation
-├── README.md                    # Portuguese Documentation
-└── README_EN.md                 # English Documentation
+│   ├── postmortems/             # Historical & generated Post-Mortems with 5 Whys
+│   ├── superpowers/plans/       # Executed architectural specs & schedules (v4.1 / v5.0)
+│   ├── SECURITY_PERF_TEST_REPORT.md # Live SEC-001..SEC-008 & PERF-001..004 report
+│   ├── architecture.md          # In-depth v5.0 architecture & endpoints matrix
+│   ├── incident-response.md     # Closed-loop Alertmanager, OODA, ArgoCD & HITL guide
+│   ├── result_tests_v5.0.md     # Full-stack verification (Compose, Kind PSS, Trivy, Hub)
+│   ├── slo.md                   # SLOs, Error Budgets, Burn Rates & KEDA SLI triggers
+│   └── eval-report.md           # Automated SRE-Eval benchmark report (14 cases)
+├── gitops/argocd/               # Declarative ArgoCD Application & Notifications manifests
+├── helm/sre-rag/                # Helm Chart v0.5.0 (PSS Restricted, ESO, SealedSecrets, KEDA, mTLS)
+├── monitoring/                  # Prometheus, Grafana & Alertmanager closed-loop routing
+├── scripts/                     # Autonomous audit agent (test_agent.py) & verify_v5.0.sh
+├── tests/                       # 82 automated tests (Unit, OpenAPI Contract, Helm, E2E)
+├── .pre-commit-config.yaml      # Supply-chain hooks (ruff, bandit, detect-private-key, node -c)
+├── DOCKERHUB.md                 # Official Docker Hub overview (carlosmagnogcs/sre-rag-api:5.0)
+├── SRE_PROFESSOR_GUIDE.md       # Comprehensive SRE engineering study guide (v5.0)
+├── Makefile                     # Build, test, contract, and v5.0 verification targets
+├── README.md                    # Bilingual Documentation (PT-BR & EN-US)
+└── tests.pdf                    # Executive PDF verification & security audit report (v5.0.0)
 ```
 
 ---
@@ -1010,11 +1022,13 @@ make compose-up
 make compose-down
 ```
 
-### 3. Run the Automated Test Suite
+### 3. Run the Automated Test & Security Audit Suite (v5.0)
 ```bash
 make test
+make test-audit
+make verify-v5
 ```
-*Runs all 8 unit and integration tests covering Chaos Monkey, vector RAG, and incident workflows.*
+*Runs all **82 automated tests** (unit, integration, OpenAPI contract fuzzing, Helm v5 policies, and E2E), the **12 continuous security & performance audits** (`SEC-001`..`SEC-008`, `PERF-001`..`PERF-004`), and the `verify_v5.0.sh` acceptance gate (12/12 PASS).*
 
 ### 4. Deploy to Local Kubernetes (Kind)
 ```bash
@@ -1067,16 +1081,16 @@ kind delete cluster --name sre-rag
 
 ---
 
-## 🏛️ Well-Architected Framework Assessment (v4.0)
+## 🏛️ Well-Architected Framework Assessment (v5.0)
 
-The project strictly follows the core principles across all 6 pillars of the **Cloud Well-Architected Framework** (AWS / Google Cloud / SRE Architecture Framework), achieving an overall compliance score of **9.65/10 (96.5%)** in release v4.0:
+The project strictly follows the core principles across all 6 pillars of the **Cloud Well-Architected Framework** (AWS / Google Cloud / SRE Architecture Framework), achieving a self-assessed compliance score of **9.65/10 (96.5%)** consolidated in release **v5.0**:
 
-| Pillar | Score v4.0 | Project Implementation (v4.0 Evolution) |
+| Pillar | Score v5.0 | Project Implementation (v5.0 Evolution) |
 | :--- | :---: | :--- |
-| **1. Operational Excellence** | **9.8/10** | • **Autonomous SRE OODA Agent**: Intelligent closed-loop incident responder cycling through *Observe, Orient, Decide, Act* with native Tool Calling (`query_prometheus`, `get_k8s_events`, `search_runbooks`, `execute_mitigation`) and live SSE reasoning streams.<br>• **3D Observability with OpenTelemetry & Jaeger**: Distributed tracing with contextual injection of `trace_id` and `span_id` into structured JSON logs, seamlessly linking metrics, logs, and trace trees.<br>• **5-Phase Structured Runbooks**: Standardized incident response workflows across all 16 scenarios.<br>• **Blameless Postmortems & IaC**: Formal postmortem culture and automated deployments via Helm and Terraform. |
-| **2. Security & DevSecOps** | **9.8/10** | • **Pod Security Standards (PSS Restricted)**: Strict Helm chart security context (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `drop: ["ALL"]` capabilities, and `RuntimeDefault` seccomp profile).<br>• **Zero-Trust Network Segmentation**: Kubernetes `NetworkPolicies` and Docker Compose internal bridge network (`backend_net`, `Internal: true`) isolating PostgreSQL and Redis.<br>• **Sandbox & Anti-RCE**: Typed Pydantic Settings, parameterized ORM queries, and War Room terminal server-side command validation without host OS execution.<br>• **Continuous DevSecOps & CVE Hardening**: Automated vulnerability scans with Trivy, 10 continuous compliance audits in `scripts/test_agent.py` (SEC-001 through SEC-006), removal of unused orphan libraries (`langchain`), perimeter Nginx buffer defense against ReDoS, and zero known CVEs across pinned dependencies. |
-| **3. Reliability (SRE)** | **9.9/10** | • **Real-World Chaos Engineering at Kernel Level**: Controlled fault injection targeting Linux cgroups (`cgroup-oom` via `stress-ng`, CFS `cpu-throttle`, and `tc netem` latency), replacing synthetic middleware-only chaos.<br>• **Blast Radius Control (Dead Man's Switch)**: Mandatory 60-second safety harness automatically reverting kernel and network faults.<br>• **Dynamic SLO & Error Budget Tracking**: Endpoint `/api/v1/slo/error-budget` calculating live service availability and burn rate.<br>• **Multi-Tier Resilience**: Lifecycle probes (`startup`, `liveness`, `readiness`), HPA, PDB (`minAvailable: 1`), and `tenacity` exponential backoff with jitter. |
-| **4. Performance Efficiency** | **9.7/10** | • **Sub-Millisecond pgvector HNSW Search**: Approximate vector index on PostgreSQL 15 delivering O(log N) scalability and < 2ms query latency.<br>• **3-Stage Hybrid RAG with FlashRank Re-ranking**: Dense semantic search + sparse BM25Okapi lexical retrieval fused via RRF (k=60) and re-ranked with neural Cross-Encoder (score 0.9974 in < 30ms).<br>• **Real-Time SSE Streaming**: Replacement of polling loops with low-latency Server-Sent Events (`/api/v1/events/stream`) with 15s keep-alive.<br>• **Non-Blocking Asynchronous I/O**: FastAPI ASGI architecture on Uvicorn with asyncpg and thread pool offloading for embeddings. |
+| **1. Operational Excellence** | **9.8/10** | • **Closed-Loop Alertmanager & SRE OODA Agent + HITL**: Automated critical alert triage with `fingerprint` deduplication, causal ArgoCD deployment correlation, pluggable LLM adapter guarded by `ALLOWED_MITIGATION_ACTIONS`, stateful HITL gate (`agent_approvals`), and continuous Post-Mortem re-indexing.<br>• **3D Observability with OpenTelemetry & Jaeger**: Distributed tracing injecting `trace_id` and `span_id` into structured JSON logs.<br>• **Declarative GitOps & 5-Phase Runbooks**: ArgoCD manifests (`Application` + HMAC `Notifications`) and 16 production runbooks. |
+| **2. Security & DevSecOps** | **9.8/10** | • **Pod Security Standards (PSS Restricted) & Zero-Trust Mesh**: Hardened Helm security context (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `drop: ["ALL"]`, `RuntimeDefault`), `NetworkPolicies`, and Istio `PeerAuthentication` (`STRICT` mTLS).<br>• **Enterprise Secret Management (ESO/Vault & SealedSecrets)**: Zero plaintext secrets in `values-prod.yaml`, HMAC-SHA256 ArgoCD verification, and constant-time Bearer auth on Alertmanager webhooks.<br>• **Continuous `SEC-008` Audit & OpenAPI Contract Fuzzing**: Trivy scans (`0` CVEs in `requirements.txt`), **12/12 continuous checks** in `scripts/test_agent.py` (`SEC-001` through `SEC-008`), OpenAPI contract fuzzing (`test_openapi_contract.py`), and `.pre-commit-config.yaml` hooks. |
+| **3. Reliability (SRE)** | **9.9/10** | • **Multi-Worker Kernel Chaos & Dead Man's Switch**: Controlled Linux cgroup, CFS CPU, and `tc netem` faults mirrored in Redis (`sre:chaos:active`) with deterministic 60-second auto-reversion.<br>• **KEDA SLI-Driven Autoscaling**: `ScaledObject` scaling pods from Prometheus RPS and P95 latency triggers with automatic HPA mutual exclusion (zero controller thrashing).<br>• **Multi-Tier & Multi-Worker Resilience**: PostgreSQL transactional advisory locks (`pg_advisory_xact_lock`), Redis Pub/Sub SSE fan-out (`sre:events:stream`), PDB (`minAvailable: 1`), and graceful in-memory fallbacks. |
+| **4. Performance Efficiency** | **9.7/10** | • **Sub-Millisecond pgvector HNSW Search**: Approximate vector index on PostgreSQL 15 delivering O(log N) scalability and < 2ms query latency.<br>• **Stratified 3-Stage Hybrid RAG with Tech Tokenizer & FlashRank**: Dense vectors + technical BM25 (`exit_code=137`) fused via RRF (k=60) and re-ranked by Cross-Encoder (`100%` Hit@K and `1.000` MRR across 14 `SRE-Eval` scenarios).<br>• **Distributed SSE & Non-Blocking Async I/O**: Real-time `/api/v1/events/stream`, `asyncpg`, and thread-pool offloading (`asyncio.to_thread`) for embeddings and hybrid retrieval. |
 | **5. Cost Optimization** | **9.5/10** | • **GPU/CUDA Bloat Elimination**: Official CPU-only PyTorch wheel multi-stage build, shrinking container image footprint to 387 MB compressed (~1.4 GB uncompressed) and virtual environment from ~6 GB to ~1.2 GB.<br>• **Distributed Redis Caching**: Semantic embedding TTL and 5s health check caching shielding databases from connection storms.<br>• **Right-Sized Resource Quotas**: Calibrated CPU and memory requests and limits preventing node overprovisioning. |
 | **6. Sustainability** | **9.2/10** | • **Algorithmic Efficiency & Lean Compute**: High-performance HNSW index coupled with lightweight models (`all-MiniLM-L6-v2`) and controlled trace sampling minimizing idle vCPU watt consumption.<br>• **Minimalist Base Images**: Alpine and Debian Slim base layers discarding unused compile dependencies. |
 

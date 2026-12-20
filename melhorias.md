@@ -361,13 +361,13 @@ quadrantChart
 
 ### 📅 Cronograma Sugerido por Versão
 
-| Versão | Foco Principal | Principais Entregas | Esforço Estimado |
+| Versão | Foco Principal | Principais Entregas | Status de Execução |
 |---|---|---|---|
-| **v3.4** | **Quick Wins & Robustez** | Correção Pydantic V2, Connection Pooling com cache no healthcheck, `asyncio.to_thread` para embeddings, Rate limiting e Security Headers | 2 a 3 semanas |
-| **v3.5** | **Persistência & Frontend ESM** | Persistência relacional com PostgreSQL e Alembic, Server-Sent Events (SSE), refatoração modular do frontend em ESM e testes E2E com Playwright | 4 a 6 semanas |
-| **v4.0** | **IA Avançada & Chaos Real** | `pgvector` com busca híbrida (Dense + BM25), Agente autônomo com PromQL Tool Calling, Chaos Mesh no Kind e OpenTelemetry ponta a ponta | ✅ **Concluído (v4.0.0)** |
+| **v3.4** | **Quick Wins & Robustez** | Correção Pydantic V2, Connection Pooling com cache no healthcheck, `asyncio.to_thread` para embeddings, Rate limiting e Security Headers | ✅ **Concluído (v3.4.0)** |
+| **v3.5** | **Persistência & Frontend ESM** | Persistência relacional com PostgreSQL e Alembic, Server-Sent Events (SSE), refatoração modular do frontend em ESM e testes E2E com Playwright | ✅ **Concluído (v3.5.0)** |
+| **v4.0** | **IA Avançada & Chaos Real** | `pgvector` com busca híbrida (Dense + BM25), Agente autônomo com PromQL Tool Calling, Chaos Real no Kernel e OpenTelemetry ponta a ponta | ✅ **Concluído (v4.0.0)** |
 | **v4.1** | **Change Correlation & HITL RAG** | Tokenizador técnico SRE (`exit_code=137`), busca estratificada com boost de Postmortems (*"O que deu certo na última vez"*), ingestor ArgoCD HMAC + correlação temporal/diff, gate HITL persistente (`agent_approvals`), loop contínuo de Postmortems, War Room UI & `SEC-007` | ✅ **Concluída (v4.1.0)** |
-| **v5.0** | **Closed-Loop GitOps, ESO, KEDA & Mesh** | Webhook Alertmanager com dedup & HITL, Adaptador LLM plugável com whitelist `ALLOWED_MITIGATION_ACTIONS`, SSE/Chaos Multi-Worker via Redis Pub/Sub, GitOps declarativo ArgoCD, External Secrets Operator (Vault/ESO) & SealedSecrets, KEDA SLI `ScaledObject` + `STRICT` mTLS, testes de contrato OpenAPI e `SEC-008` (12/12) | ✅ **Concluída (v5.0.0)** |
+| **v5.0** | **Closed-Loop GitOps, ESO, KEDA & Mesh** | Webhook Alertmanager com dedup & HITL, Adaptador LLM plugável com whitelist `ALLOWED_MITIGATION_ACTIONS`, SSE/Chaos Multi-Worker via Redis Pub/Sub, GitOps declarativo ArgoCD, External Secrets Operator (Vault/ESO) & SealedSecrets, KEDA SLI `ScaledObject` + `STRICT` mTLS, testes de contrato OpenAPI e `SEC-008` (12/12) | ✅ **Concluída & Publicada (v5.0.0)** |
 
 ---
 
@@ -709,9 +709,9 @@ While Prometheus RED metrics (`metrics.py`) and multi-window multi-burn-rate rul
 | **v4.1** | **ArgoCD Correlation & HITL Gate** | Technical SRE tokenizer (`exit_code=137`), pgvector HNSW chunk persistence, stratified Postmortem retrieval (*"What worked last time"*), ArgoCD HMAC webhook & temporal/diff change correlation, stateful HITL approval gate (`agent_approvals`), continuous Postmortem generation/re-index, War Room controls, 14-case SRE-Eval (`85.2/100`), and `SEC-007` (11/11) | ✅ **Concluído / Released (v4.1.0)** |
 | **v5.0** | **Enterprise Scale & Closed-Loop GitOps** | Alertmanager webhook triage (`auto_mitigate=False` + fingerprint dedup), pluggable LLM Adapter (`Ollama` / OpenAI + action whitelist guardrail), Redis Multi-Worker Pub/Sub SSE & Chaos, ArgoCD GitOps manifests, ESO/Vault & SealedSecrets, KEDA Prometheus SLI `ScaledObject` (with HPA mutual exclusion), `STRICT` mTLS Zero-Trust mesh, OpenAPI contract tests, and `SEC-008` (12/12) (Cronograma: [`docs/superpowers/plans/2026-12-07-v5.0-execution-schedule.md`](docs/superpowers/plans/2026-12-07-v5.0-execution-schedule.md)) | ✅ **Concluída / Released (v5.0.0)** |
 
-### 🎯 10.1 Status de Execução e Homologação (Atualizado: v5.0.0 Concluída)
+### 🎯 10.1 Status de Execução e Homologação (Atualizado: v5.0.0 Publicada no GitHub & Docker Hub)
 
-As metas arquiteturais da **v4.0.0**, **v4.1.0** e **v5.0.0** foram integralmente implementadas, auditadas e verificadas:
+As metas arquiteturais da **v4.0.0**, **v4.1.0** e **v5.0.0** foram integralmente implementadas, homologadas full-stack em Docker Compose (`pgvector:pg15` + `--workers 2`) e cluster Kind (`PSS Restricted`), auditadas com Trivy e publicadas na **GitHub Release `v5.0.0` (Latest)** e no Docker Hub (`carlosmagnogcs/sre-rag-api:5.0` e `:latest`, digest `sha256:55535c0e...`, documentadas em [`docs/result_tests_v5.0.md`](docs/result_tests_v5.0.md) e [`tests.pdf`](tests.pdf)):
 1. **Banco Vetorial & RAG Híbrido 3-Stage + Tokenizador Técnico (v4.1):** PostgreSQL 15 com `pgvector`, tabela relacional `document_chunks` com índice HNSW cosseno O(log N), tokenizador técnico SRE (`app/rag/tokenizer.py`), busca estratificada separando Runbooks vs. Postmortems (*"O que deu certo na última vez"*) e re-ranking Cross-Encoder **FlashRank** com **100.0% Hit@K**, **1.000 MRR**, **80.0% Context Precision** e **85.2/100 Composite Score** nos 14 casos do `SRE-Eval`, além de serialização de DDL multi-worker (`pg_advisory_xact_lock`) e lock no carregamento do FlashRank.
 2. **Correlação Causal ArgoCD & Agente SRE OODA + Gate HITL (v4.1):** Ingestor ArgoCD (`deployment_changes`) com validação HMAC-SHA256 sobre bytes brutos, motor `correlate_changes_to_alert()` que evita rollbacks falsos em picos orgânicos, máquina de estados HITL (`agent_approvals`) bloqueando `auto_mitigate=true` sob `require_human_approval=True` ou produção, controles `[Aprovar e Executar]`/`[Rejeitar]` no War Room e loop contínuo de geração/re-indexação de Postmortems.
 3. **Chaos Real no Kernel Linux:** Injeção determinística de falhas em cgroups (`cgroup-oom` via `stress-ng`, quotas de CPU CFS e degradação de rede com `tc netem`), governadas por temporizador de reversão automática com **Dead Man's Switch de 60 segundos**.
