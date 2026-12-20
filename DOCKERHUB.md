@@ -36,6 +36,17 @@
 
 ---
 
+## 🛠️ Complete Technology Stack (v5.0)
+
+- **Backend & Async Core:** Python 3.12, FastAPI 0.115+, Uvicorn (`--workers 2`), Pydantic V2, SQLAlchemy 2.0 (`asyncpg`), Alembic, SSE-Starlette, SlowAPI, Tenacity
+- **AI, Hybrid RAG & LLM Guardrails:** PyTorch (CPU-only), Sentence-Transformers (`all-MiniLM-L6-v2`), PostgreSQL 15 + `pgvector` (HNSW), BM25Okapi (`rank-bm25`), FlashRank Cross-Encoder, Ollama / OpenAI-compatible LLM Adapter
+- **Distributed Messaging & Cache:** Redis 7 (Pub/Sub multi-worker SSE, chaos state sync, fingerprint deduplication)
+- **Kubernetes, GitOps & Cloud IaC:** Kubernetes (Kind / OCI OKE), Helm 3 (`v0.5.0`), ArgoCD (`Application` & HMAC `Notifications`), KEDA (`ScaledObject` PromQL SLI autoscaling), Terraform (OCI), Docker Compose, Nginx
+- **Zero-Trust Security & Secrets:** Istio (`PeerAuthentication` `STRICT` mTLS), External Secrets Operator (ESO / HashiCorp Vault / AWS SM), Bitnami SealedSecrets, Kubernetes PSS Restricted & `NetworkPolicies`
+- **3D Observability & Quality:** Prometheus, Alertmanager (Closed-Loop Webhook), Grafana, OpenTelemetry (OTLP/gRPC), Jaeger, Structlog, Trivy, Bandit, Ruff, Pre-Commit, Pytest (82 tests + OpenAPI Contract Fuzzing)
+
+---
+
 ## 🏷️ Available Image Tags
 
 | Tag | Description | Digest |

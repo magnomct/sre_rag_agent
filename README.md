@@ -9,15 +9,28 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Language-Portugu%C3%AAs-blue?style=for-the-badge" alt="Idioma Português" />
-    <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Versão v5.0" />
+  <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Versão v5.0" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
-  <img src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/Kubernetes-Kind-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes" />
-  <img src="https://img.shields.io/badge/Prometheus-Monitoring-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus" />
+  <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/PostgreSQL_15-pgvector-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL pgvector" />
+  <img src="https://img.shields.io/badge/Redis_7-Pub%2FSub-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/PyTorch_CPU-Hybrid_RAG-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch CPU" />
+  <img src="https://img.shields.io/badge/Ollama-LLM_Guardrails-111827?style=for-the-badge&logo=ollama&logoColor=white" alt="Ollama LLM" />
+  <img src="https://img.shields.io/badge/Docker-Nginx-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker & Nginx" />
+  <img src="https://img.shields.io/badge/Kubernetes-Helm_3-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes & Helm" />
+  <img src="https://img.shields.io/badge/ArgoCD-GitOps-EF7B4D?style=for-the-badge&logo=argo&logoColor=white" alt="ArgoCD GitOps" />
+  <img src="https://img.shields.io/badge/Istio-STRICT_mTLS-466BB0?style=for-the-badge&logo=istio&logoColor=white" alt="Istio mTLS" />
+  <img src="https://img.shields.io/badge/KEDA-SLI_Autoscaling-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="KEDA" />
+  <img src="https://img.shields.io/badge/Vault_%26_ESO-SealedSecrets-FFEC6E?style=for-the-badge&logo=vault&logoColor=black" alt="Vault & ESO" />
+  <img src="https://img.shields.io/badge/Terraform-OCI_OKE-844FBA?style=for-the-badge&logo=terraform&logoColor=white" alt="Terraform OCI" />
+  <img src="https://img.shields.io/badge/Prometheus-Alertmanager-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus & Alertmanager" />
+  <img src="https://img.shields.io/badge/Grafana-Dashboards-F46800?style=for-the-badge&logo=grafana&logoColor=white" alt="Grafana" />
+  <img src="https://img.shields.io/badge/OpenTelemetry-Jaeger-466BB0?style=for-the-badge&logo=opentelemetry&logoColor=white" alt="OpenTelemetry & Jaeger" />
+  <img src="https://img.shields.io/badge/Trivy-DevSecOps-1904DA?style=for-the-badge&logo=aquasecurity&logoColor=white" alt="Trivy" />
   <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="Licença MIT" />
 </p>
 
-> **Ambiente Completo de Prática e Engenharia de Confiabilidade (SRE)**: Simulação interativa de incidentes em Kubernetes, motor de busca vetorial RAG (*Retrieval-Augmented Generation*) para Runbooks, injeção de falhas com **Chaos Monkey**, auditoria em tempo real, framework de avaliação de IA e observabilidade ponta a ponta com Prometheus e Grafana.
+> **Plataforma Enterprise de Engenharia de Confiabilidade (SRE) & Closed-Loop GitOps Lab (v5.0)**: Agente autônomo com ciclo OODA e aprovação Human-in-the-Loop (HITL), auto-triagem de alertas do Alertmanager, correlação causal de deploys ArgoCD, motor RAG Híbrido 3-Stage (`pgvector` HNSW + BM25 Técnico + FlashRank), adaptador LLM plugável (Ollama/OpenAI) com guardrails anti-alucinação, Chaos Engineering real no Kernel Linux (cgroups, CFS, `tc netem`), observabilidade tridimensional (Prometheus, Grafana, OpenTelemetry & Jaeger) e infraestrutura Zero-Trust (Helm PSS Restricted, Istio `STRICT` mTLS, KEDA, External Secrets/Vault, SealedSecrets e Terraform OCI).
 
 ---
 
@@ -77,7 +90,8 @@
 ## 📑 Sumário
 
 - [Visão Geral & Novas Features](#-visão-geral--novas-features)
-- [Arquitetura do Sistema](#-arquitetura-do-sistema)
+- [Stack Tecnológico Completo (v5.0)](#️-stack-tecnológico-completo-v50)
+- [Arquitetura do Sistema](#-arquitetura-do-sistema-v50)
 - [Fluxo de Resposta a Incidentes (MTTD & MTTR)](#-fluxo-de-resposta-a-incidentes-mttd--mttr)
 - [Chaos Monkey & Trilha de Auditoria](#-chaos-monkey--trilha-de-auditoria)
 - [Motor de Busca Vetorial RAG](#-motor-de-busca-vetorial-rag)
@@ -132,6 +146,21 @@ Este projeto evoluiu de um protótipo para um **Laboratório de Engenharia SRE d
 7. **🌐 Suporte Bilíngue Nativo (pt-BR / en-US)**:
    - Seletor de idiomas dinâmico com persistência em `localStorage`.
    - Cobertura completa de traduções: 16 cenários de incidentes, sintomas, diagnósticos de IA, opções de mitigação, estados do Chaos Monkey e relatórios postmortem.
+
+---
+
+## 🛠️ Stack Tecnológico Completo (v5.0)
+
+| Camada / Domínio | Tecnologias Utilizadas | Papel na Arquitetura & Onde Está no Projeto |
+| :--- | :--- | :--- |
+| **Backend & Runtime Assíncrono** | **Python 3.12**, **FastAPI 0.115+**, **Uvicorn** (`--workers 2`), **Pydantic V2**, **SSE-Starlette**, **HTTPX**, **Tenacity**, **SlowAPI**, **Jinja2** | Motor ASGI de alta concorrência, streaming SSE em tempo real, rate limiting defensivo, retries exponenciais e validação estrita (`app/main.py`, `app/config.py`). |
+| **IA, RAG Híbrido 3-Stage & LLM** | **PyTorch (CPU-only)**, **Sentence-Transformers** (`all-MiniLM-L6-v2`), **pgvector** (HNSW), **BM25Okapi** (`rank-bm25`), **FlashRank** (Cross-Encoder), **Ollama** / **OpenAI-compatible API** | Busca híbrida densa + léxica técnica (`exit_code=137`) com fusão RRF (k=60), re-ranking neural e síntese LLM protegida por `ALLOWED_MITIGATION_ACTIONS` (`app/rag/`, `app/agent/llm_provider.py`). |
+| **Persistência & Mensageria** | **PostgreSQL 15** (`pgvector`), **SQLAlchemy 2.0 Async** (`asyncpg`), **Alembic**, **Redis 7** (Cache, Pub/Sub & Locks) | Persistência relacional e vetorial (`document_chunks`, `deployment_changes`, `agent_approvals`), migrações declarativas, fan-out SSE multi-worker (`sre:events:stream`) e deduplicação (`app/database.py`, `app/events.py`). |
+| **Kubernetes, GitOps & Cloud IaC** | **Kubernetes** (Kind / OCI OKE), **Helm 3** (Chart `v0.5.0`), **ArgoCD** (`Application` & `Notifications`), **KEDA** (`ScaledObject`), **Terraform** (Oracle Cloud - OCI), **Docker Compose**, **Nginx** | Orquestração containerizada, GitOps declarativo com webhook HMAC-SHA256, autoscaling orientado a SLIs PromQL (com exclusão mútua do HPA), proxy reverso anti-ReDoS e IaC cloud (`helm/sre-rag/`, `gitops/argocd/`, `terraform-oci/`, `docker/`). |
+| **Segurança Zero-Trust & Segredos** | **Istio Service Mesh** (`PeerAuthentication` `STRICT` mTLS), **External Secrets Operator (ESO)**, **HashiCorp Vault / AWS Secrets Manager**, **Bitnami SealedSecrets**, **K8s PSS Restricted & NetworkPolicies** | Criptografia mútua entre pods (`peer-authentication.yaml`), zero segredos em texto plano em produção (`external-secret.yaml`, `sealed-secret.yaml`), filesystem read-only, `seccompProfile: RuntimeDefault` e isolamento L3/L4 (`network-policies.yaml`). |
+| **Observabilidade Tridimensional** | **Prometheus** (RED/USE & Recording Rules), **Alertmanager** (Closed-Loop Webhook), **Grafana**, **OpenTelemetry SDK** (OTLP/gRPC), **Jaeger**, **Structlog** | Métricas de SLIs/Error Budget, roteamento automático de alertas críticos de Burn Rate, dashboards visuais, spans distribuídos (FastAPI/Asyncpg/Redis) e logs JSON correlacionados por `trace_id`/`span_id` (`monitoring/`, `app/telemetry.py`). |
+| **Chaos Engineering & Frontend** | **Linux Kernel cgroups v2**, **CFS CPU Scheduler**, **iproute2 `tc netem`**, **JavaScript ES Modules (ESM)**, **HTML5 / CSS3 Flexbox** | Injeção real de OOM, throttling de CPU e latência de rede com Dead Man's Switch de 60s (`app/chaos_real.py`), operados pelo War Room modular sem frameworks pesados (`app/static/js/modules/`). |
+| **Qualidade, DevSecOps & Supply Chain** | **Pytest** (82 testes), **Schemathesis / OpenAPI Fuzzing**, **Trivy** (FS & Image Scan), **Ruff**, **Bandit**, **Pre-Commit**, **Node.js** (`node -c`), **ReportLab** (`tests.pdf`) | Testes unitários/E2E/contrato, varredura de CVEs e segredos, agente contínuo `scripts/test_agent.py` (`SEC-001`..`SEC-008`, 12/12 PASS) e gate `scripts/verify_v5.0.sh` (`.pre-commit-config.yaml`, `tests/`). |
 
 ---
 
@@ -605,23 +634,37 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 - **📑 Tabbed Architecture & Enhanced Light Theme**: Dedicated tabs for Quiz, War Room, and Metrics & History, with soft pastel color palettes and balanced typography.
 
 <p align="center">
-    <img src="https://img.shields.io/badge/Language-English-green?style=for-the-badge" alt="English Documentation" />
+  <img src="https://img.shields.io/badge/Language-English-green?style=for-the-badge" alt="English Documentation" />
   <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Version v5.0" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
-  <img src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/Kubernetes-Kind-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes" />
-  <img src="https://img.shields.io/badge/Prometheus-Monitoring-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus" />
+  <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/PostgreSQL_15-pgvector-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL pgvector" />
+  <img src="https://img.shields.io/badge/Redis_7-Pub%2FSub-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/PyTorch_CPU-Hybrid_RAG-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch CPU" />
+  <img src="https://img.shields.io/badge/Ollama-LLM_Guardrails-111827?style=for-the-badge&logo=ollama&logoColor=white" alt="Ollama LLM" />
+  <img src="https://img.shields.io/badge/Docker-Nginx-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker & Nginx" />
+  <img src="https://img.shields.io/badge/Kubernetes-Helm_3-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="Kubernetes & Helm" />
+  <img src="https://img.shields.io/badge/ArgoCD-GitOps-EF7B4D?style=for-the-badge&logo=argo&logoColor=white" alt="ArgoCD GitOps" />
+  <img src="https://img.shields.io/badge/Istio-STRICT_mTLS-466BB0?style=for-the-badge&logo=istio&logoColor=white" alt="Istio mTLS" />
+  <img src="https://img.shields.io/badge/KEDA-SLI_Autoscaling-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white" alt="KEDA" />
+  <img src="https://img.shields.io/badge/Vault_%26_ESO-SealedSecrets-FFEC6E?style=for-the-badge&logo=vault&logoColor=black" alt="Vault & ESO" />
+  <img src="https://img.shields.io/badge/Terraform-OCI_OKE-844FBA?style=for-the-badge&logo=terraform&logoColor=white" alt="Terraform OCI" />
+  <img src="https://img.shields.io/badge/Prometheus-Alertmanager-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus & Alertmanager" />
+  <img src="https://img.shields.io/badge/Grafana-Dashboards-F46800?style=for-the-badge&logo=grafana&logoColor=white" alt="Grafana" />
+  <img src="https://img.shields.io/badge/OpenTelemetry-Jaeger-466BB0?style=for-the-badge&logo=opentelemetry&logoColor=white" alt="OpenTelemetry & Jaeger" />
+  <img src="https://img.shields.io/badge/Trivy-DevSecOps-1904DA?style=for-the-badge&logo=aquasecurity&logoColor=white" alt="Trivy" />
   <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="MIT License" />
 </p>
 
-> **Full-Stack Site Reliability Engineering (SRE) Practice & Simulation Lab**: Interactive incident response dynamics on Kubernetes, vector-based RAG (*Retrieval-Augmented Generation*) for operational runbooks, controlled fault injection with **Chaos Monkey**, live audit trail streaming, automated AI evaluation framework, and end-to-end observability via Prometheus and Grafana.
+> **Enterprise Site Reliability Engineering (SRE) Platform & Closed-Loop GitOps Lab (v5.0)**: Autonomous OODA incident responder with Human-in-the-Loop (HITL) approval gates, closed-loop Alertmanager auto-triage, causal ArgoCD deployment correlation, 3-Stage Hybrid RAG (`pgvector` HNSW + Technical BM25 + FlashRank), pluggable LLM adapter (Ollama/OpenAI) with anti-hallucination guardrails, Linux Kernel Chaos Engineering (cgroups, CFS, `tc netem`), 3D observability (Prometheus, Grafana, OpenTelemetry & Jaeger), and Zero-Trust cloud-native infrastructure (Helm PSS Restricted, Istio `STRICT` mTLS, KEDA, External Secrets/Vault, SealedSecrets, and Terraform OCI).
 
 ---
 
 ## 📑 Table of Contents
 
 - [Overview & Key Features](#-overview--key-features)
-- [System Architecture](#-system-architecture)
+- [Complete Technology Stack (v5.0)](#️-complete-technology-stack-v50)
+- [System Architecture](#-system-architecture-v50)
 - [Incident Response Lifecycle (MTTD & MTTR)](#-incident-response-lifecycle-mttd--mttr)
 - [Chaos Monkey & Audit Trail](#-chaos-monkey--audit-trail)
 - [Vector RAG Retrieval Engine](#-vector-rag-retrieval-engine)
@@ -676,6 +719,21 @@ This project was built and evolved into a **Google SRE-standard Practice and Tra
 7. **🌐 Native Bilingual Support (pt-BR / en-US)**:
    - Dynamic client-side language switcher with `localStorage` state persistence.
    - 100% translation coverage across all 16 incident scenarios, symptoms, AI root-cause diagnostics, mitigation options, Chaos Monkey states, and metrics.
+
+---
+
+## 🛠️ Complete Technology Stack (v5.0)
+
+| Domain / Layer | Technologies Used | Architectural Role & Repository Location |
+| :--- | :--- | :--- |
+| **Async Backend & Core API** | **Python 3.12**, **FastAPI 0.115+**, **Uvicorn** (`--workers 2`), **Pydantic V2**, **SSE-Starlette**, **HTTPX**, **Tenacity**, **SlowAPI**, **Jinja2** | High-concurrency ASGI engine, real-time SSE streaming, defensive rate limiting, exponential backoff retries, and typed validation (`app/main.py`, `app/config.py`). |
+| **AI, 3-Stage Hybrid RAG & LLM** | **PyTorch (CPU-only)**, **Sentence-Transformers** (`all-MiniLM-L6-v2`), **pgvector** (HNSW), **BM25Okapi** (`rank-bm25`), **FlashRank** (Cross-Encoder), **Ollama** / **OpenAI-compatible API** | Dense + technical lexical search (`exit_code=137`) fused via RRF (k=60), neural re-ranking, and pluggable LLM synthesis guarded by `ALLOWED_MITIGATION_ACTIONS` (`app/rag/`, `app/agent/llm_provider.py`). |
+| **Data & Distributed Messaging** | **PostgreSQL 15** (`pgvector`), **SQLAlchemy 2.0 Async** (`asyncpg`), **Alembic**, **Redis 7** (Cache, Pub/Sub & Dedup) | Relational + vector storage (`document_chunks`, `deployment_changes`, `agent_approvals`), schema migrations, multi-worker SSE fan-out (`sre:events:stream`), and alert deduplication (`app/database.py`, `app/events.py`). |
+| **Kubernetes, GitOps & Cloud IaC** | **Kubernetes** (Kind / OCI OKE), **Helm 3** (Chart `v0.5.0`), **ArgoCD** (`Application` & `Notifications`), **KEDA** (`ScaledObject`), **Terraform** (Oracle Cloud - OCI), **Docker Compose**, **Nginx** | Container orchestration, declarative GitOps with HMAC-SHA256 webhooks, PromQL SLI-driven autoscaling (mutually exclusive with HPA), anti-ReDoS edge proxy, and cloud IaC (`helm/sre-rag/`, `gitops/argocd/`, `terraform-oci/`, `docker/`). |
+| **Zero-Trust Mesh & Secrets** | **Istio Service Mesh** (`PeerAuthentication` `STRICT` mTLS), **External Secrets Operator (ESO)**, **HashiCorp Vault / AWS Secrets Manager**, **Bitnami SealedSecrets**, **K8s PSS Restricted & NetworkPolicies** | Pod-to-pod mTLS enforcement (`peer-authentication.yaml`), zero plaintext production secrets (`external-secret.yaml`, `sealed-secret.yaml`), read-only rootfs, `seccompProfile: RuntimeDefault`, and L3/L4 isolation (`network-policies.yaml`). |
+| **3D Observability** | **Prometheus** (RED/USE & Recording Rules), **Alertmanager** (Closed-Loop Webhook), **Grafana**, **OpenTelemetry SDK** (OTLP/gRPC), **Jaeger**, **Structlog** | Live SLI/Error Budget metrics, automated critical Burn Rate alert routing, dashboards, distributed spans (FastAPI/Asyncpg/Redis), and `trace_id`/`span_id` JSON log correlation (`monitoring/`, `app/telemetry.py`). |
+| **Chaos Engineering & Frontend** | **Linux Kernel cgroups v2**, **CFS CPU Scheduler**, **iproute2 `tc netem`**, **JavaScript ES Modules (ESM)**, **HTML5 / CSS3 Flexbox** | Real kernel OOM, CPU throttling, and network packet latency with a 60s Dead Man's Switch (`app/chaos_real.py`), driven by a zero-bloat modular ESM War Room (`app/static/js/modules/`). |
+| **Quality, DevSecOps & Supply Chain** | **Pytest** (82 tests), **Schemathesis / OpenAPI Fuzzing**, **Trivy** (FS & Image Scan), **Ruff**, **Bandit**, **Pre-Commit**, **Node.js** (`node -c`), **ReportLab** (`tests.pdf`) | Unit/E2E/contract suites, CVE & secret scanning, continuous audit agent `scripts/test_agent.py` (`SEC-001`..`SEC-008`, 12/12 PASS), and `scripts/verify_v5.0.sh` (`.pre-commit-config.yaml`, `tests/`). |
 
 ---
 
