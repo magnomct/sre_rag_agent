@@ -9,7 +9,7 @@ api:
   replicaCount: 3
   tmpSizeLimit: "256Mi"
   image:
-    tag: "5.0"
+    tag: "5.0.1"
     pullPolicy: IfNotPresent
   
   resources:

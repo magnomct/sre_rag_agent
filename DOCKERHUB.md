@@ -47,9 +47,9 @@
 - **Backend & Async Core:** Python 3.12, FastAPI 0.115+, Uvicorn (`--workers 2`), Pydantic V2, SQLAlchemy 2.0 (`asyncpg`), Alembic, SSE-Starlette, SlowAPI, Tenacity
 - **AI, Hybrid RAG & LLM Guardrails:** PyTorch (CPU-only), Sentence-Transformers (`all-MiniLM-L6-v2`), PostgreSQL 15 + `pgvector` (HNSW), BM25Okapi (`rank-bm25`), FlashRank Cross-Encoder, Ollama / OpenAI-compatible LLM Adapter
 - **Distributed Messaging & Cache:** Redis 7 (Pub/Sub multi-worker SSE, chaos state sync, fingerprint deduplication)
-- **Kubernetes, GitOps & Cloud IaC:** Kubernetes (Kind / OCI OKE), Helm 3 (`v0.5.0`), ArgoCD (`Application` & HMAC `Notifications`), KEDA (`ScaledObject` PromQL SLI autoscaling), Terraform (OCI), Docker Compose, Nginx
+- **Kubernetes, GitOps & Cloud IaC:** Kubernetes (Kind / OCI OKE), Helm 3 (`v0.5.1`), ArgoCD (`Application` & HMAC `Notifications`), KEDA (`ScaledObject` PromQL SLI autoscaling), Terraform (OCI), Docker Compose, Nginx
 - **Zero-Trust Security & Secrets:** Istio (`PeerAuthentication` `STRICT` mTLS), External Secrets Operator (ESO / HashiCorp Vault / AWS SM), Bitnami SealedSecrets, Kubernetes PSS Restricted & `NetworkPolicies`
-- **3D Observability & Quality:** Prometheus, Alertmanager (Closed-Loop Webhook), Grafana, OpenTelemetry (OTLP/gRPC), Jaeger, Structlog, Trivy, Bandit, Ruff, Pre-Commit, Pytest (82 tests + OpenAPI Contract Fuzzing)
+- **3D Observability & Quality:** Prometheus, Alertmanager (Closed-Loop Webhook), Grafana, OpenTelemetry (OTLP/gRPC), Jaeger, Structlog, Trivy, Bandit, Ruff, Pre-Commit, Pytest (84 tests + OpenAPI Contract Fuzzing)
 
 ---
 
@@ -57,10 +57,11 @@
 
 | Tag | Description | Digest |
 |---|---|---|
-| `carlosmagnogcs/sre-rag-api:5.0` | **Official v5.0.0 Release** (Closed-Loop Alertmanager Triage, Pluggable LLM Guardrails, Redis Multi-Worker SSE, ESO/KEDA/mTLS) | `sha256:55535c0e...` |
+| `carlosmagnogcs/sre-rag-api:5.0.1` | **Official v5.0.1 Release** (Helm/Mesh Hardening, KEDA 5xx Guard, StatefulSet PSS Restricted & Auto-Recovering Redis Circuit Breaker) | `sha256:786ceaf5...` |
+| `carlosmagnogcs/sre-rag-api:5.0` | Previous v5.0.0 Release (Closed-Loop Alertmanager Triage, Pluggable LLM Guardrails, Redis Multi-Worker SSE, ESO/KEDA/mTLS) | `sha256:55535c0e...` |
 | `carlosmagnogcs/sre-rag-api:4.1` | Previous v4.1.0 Release (ArgoCD Change Correlation, HITL Gate, Technical Tokenizer & Post-Mortem Boost) | `sha256:e4967d28...` |
 | `carlosmagnogcs/sre-rag-api:4.0` | Previous v4.0.0 Release (Autonomous Agent, pgvector, Real Chaos, OpenTelemetry) | `sha256:5b094a17...` |
-| `carlosmagnogcs/sre-rag-api:latest` | Current latest published production release (v5.0.0) | `sha256:55535c0e...` |
+| `carlosmagnogcs/sre-rag-api:latest` | Current latest published production release (v5.0.1) | `sha256:786ceaf5...` |
 
 ---
 
@@ -80,7 +81,7 @@ docker run -d \
   -e POSTGRES_PASSWORD=your_password \
   -e REDIS_HOST=redis \
   -e REDIS_PORT=6379 \
-  carlosmagnogcs/sre-rag-api:5.0
+  carlosmagnogcs/sre-rag-api:5.0.1
 ```
 
 ### Option 2: Complete Local Stack (Docker Compose)
