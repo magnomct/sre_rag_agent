@@ -1,4 +1,4 @@
-# 🚨 SRE RAG Agent — Enterprise Autonomous SRE Platform & Closed-Loop GitOps Lab v5.0
+# 🚨 SRE RAG Agent — Enterprise Autonomous SRE Platform & Closed-Loop GitOps Lab v5.0.1
 
 [ 🇧🇷 Ler em Português ](#-versão-em-português) &nbsp;|&nbsp; [ 🇺🇸 Read in English ](#-english-version)
 
@@ -9,7 +9,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Language-Portugu%C3%AAs-blue?style=for-the-badge" alt="Idioma Português" />
-  <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Versão v5.0" />
+  <img src="https://img.shields.io/badge/Version-v5.0.1-blue?style=for-the-badge" alt="Versão v5.0.1" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/PostgreSQL_15-pgvector-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL pgvector" />
@@ -33,6 +33,13 @@
 > **Plataforma Enterprise de Engenharia de Confiabilidade (SRE) & Closed-Loop GitOps Lab (v5.0)**: Agente autônomo com ciclo OODA e aprovação Human-in-the-Loop (HITL), auto-triagem de alertas do Alertmanager, correlação causal de deploys ArgoCD, motor RAG Híbrido 3-Stage (`pgvector` HNSW + BM25 Técnico + FlashRank), adaptador LLM plugável (Ollama/OpenAI) com guardrails anti-alucinação, Chaos Engineering real no Kernel Linux (cgroups, CFS, `tc netem`), observabilidade tridimensional (Prometheus, Grafana, OpenTelemetry & Jaeger) e infraestrutura Zero-Trust (Helm PSS Restricted, Istio `STRICT` mTLS, KEDA, External Secrets/Vault, SealedSecrets e Terraform OCI).
 
 ---
+
+## 🚀 Novidades da Versão v5.0.1 (Cold-Eyes SRE Audit, Helm/Mesh Hardening, KEDA 5xx Filter & Redis Circuit Breaker)
+- **🌐 Correção de Roteamento Ingress & Renovação Preventiva ACME (`helm/sre-rag/templates/ingress.yaml`, `values-prod.yaml`)**: Alinhamento do `backend.service.name` com `sre-rag-api`, migração para `spec.ingressClassName: nginx`, definição explícita de `metadata.namespace` e janela preventiva `cert-manager.io/renew-before: "720h"` (30 dias) em produção.
+- **🔒 Escopo Seletivo no Istio `STRICT` mTLS (`helm/sre-rag/templates/peer-authentication.yaml`)**: Restrição de `PeerAuthentication` por `selector.matchLabels` (`app.kubernetes.io/part-of: sre-rag-lab`), mantendo criptografia mútua estrita entre API, PostgreSQL e Redis sem bloquear pods efêmeros `cm-acme-http-solver-*` de validação HTTP-01 do `cert-manager`.
+- **📈 Filtro Anti-Amplificação HTTP 5xx no KEDA (`helm/sre-rag/templates/keda-scaledobject.yaml`)**: Inclusão de `status_code!~"5.."` na query PromQL `sre_rag_http_rps`, impedindo que respostas rápidas de erro HTTP 500 disparem scale-out em cascata contra dependências saturadas.
+- **🔄 Circuit Breaker com Auto-Recuperação no Redis & Limites de Conexão (`app/rag/engine.py`, `app/config.py`, `redis-statefulset.yaml`)**: Substituição do latch permanente `_redis_disabled` por circuit breaker com cooldown configurável (`REDIS_COOLDOWN_SECONDS=30`) e pool limitado por worker (`REDIS_MAX_CONNECTIONS=16`), aliado à parametrização de `--maxclients`, `--timeout` e autenticação opcional via `sre-rag-app-secrets` no `sts/redis`.
+- **🛡️ PSS Restricted Completo nos StatefulSets & Cotas Efêmeras (`postgresql-statefulset.yaml`, `redis-statefulset.yaml`, `api-deployment.yaml`)**: Adição de `runAsNonRoot: true`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false` e `drop: ["ALL"]` em `postgresql` e `redis`, além de `emptyDir.sizeLimit: "256Mi"` em `/tmp` e `ephemeral-storage` na API + revisão GitOps dos runbooks operacionais (`docs/runbooks/`).
 
 ## 🚀 Novidades da Versão v5.0 (Closed-Loop GitOps, Alertmanager Auto-Triage, Pluggable LLM Guardrails, ESO/Vault, KEDA & Zero-Trust mTLS)
 - **🔔 Triagem Closed-Loop do Alertmanager com Deduplicação & HITL (`app/integrations/alertmanager.py`)**: Receptor `POST /api/v1/webhooks/alertmanager` autenticado via Bearer Token (`hmac.compare_digest` em tempo constante), deduplicação de tempestades de alertas por `fingerprint` (`SET NX EX` no Redis + TTL em memória), limpeza automática em eventos `resolved` e disparo assíncrono do ciclo OODA forçando **`auto_mitigate=False`** (invariância estrita do gate Human-in-the-Loop).
@@ -156,7 +163,7 @@ Este projeto evoluiu de um protótipo para um **Laboratório de Engenharia SRE d
 | **Backend & Runtime Assíncrono** | **Python 3.12**, **FastAPI 0.115+**, **Uvicorn** (`--workers 2`), **Pydantic V2**, **SSE-Starlette**, **HTTPX**, **Tenacity**, **SlowAPI**, **Jinja2** | Motor ASGI de alta concorrência, streaming SSE em tempo real, rate limiting defensivo, retries exponenciais e validação estrita (`app/main.py`, `app/config.py`). |
 | **IA, RAG Híbrido 3-Stage & LLM** | **PyTorch (CPU-only)**, **Sentence-Transformers** (`all-MiniLM-L6-v2`), **pgvector** (HNSW), **BM25Okapi** (`rank-bm25`), **FlashRank** (Cross-Encoder), **Ollama** / **OpenAI-compatible API** | Busca híbrida densa + léxica técnica (`exit_code=137`) com fusão RRF (k=60), re-ranking neural e síntese LLM protegida por `ALLOWED_MITIGATION_ACTIONS` (`app/rag/`, `app/agent/llm_provider.py`). |
 | **Persistência & Mensageria** | **PostgreSQL 15** (`pgvector`), **SQLAlchemy 2.0 Async** (`asyncpg`), **Alembic**, **Redis 7** (Cache, Pub/Sub & Locks) | Persistência relacional e vetorial (`document_chunks`, `deployment_changes`, `agent_approvals`), migrações declarativas, fan-out SSE multi-worker (`sre:events:stream`) e deduplicação (`app/database.py`, `app/events.py`). |
-| **Kubernetes, GitOps & Cloud IaC** | **Kubernetes** (Kind / OCI OKE), **Helm 3** (Chart `v0.5.0`), **ArgoCD** (`Application` & `Notifications`), **KEDA** (`ScaledObject`), **Terraform** (Oracle Cloud - OCI), **Docker Compose**, **Nginx** | Orquestração containerizada, GitOps declarativo com webhook HMAC-SHA256, autoscaling orientado a SLIs PromQL (com exclusão mútua do HPA), proxy reverso anti-ReDoS e IaC cloud (`helm/sre-rag/`, `gitops/argocd/`, `terraform-oci/`, `docker/`). |
+| **Kubernetes, GitOps & Cloud IaC** | **Kubernetes** (Kind / OCI OKE), **Helm 3** (Chart `v0.5.1`), **ArgoCD** (`Application` & `Notifications`), **KEDA** (`ScaledObject`), **Terraform** (Oracle Cloud - OCI), **Docker Compose**, **Nginx** | Orquestração containerizada, GitOps declarativo com webhook HMAC-SHA256, autoscaling orientado a SLIs PromQL (com exclusão mútua do HPA e filtro anti-5xx), proxy reverso anti-ReDoS e IaC cloud (`helm/sre-rag/`, `gitops/argocd/`, `terraform-oci/`, `docker/`). |
 | **Segurança Zero-Trust & Segredos** | **Istio Service Mesh** (`PeerAuthentication` `STRICT` mTLS), **External Secrets Operator (ESO)**, **HashiCorp Vault / AWS Secrets Manager**, **Bitnami SealedSecrets**, **K8s PSS Restricted & NetworkPolicies** | Criptografia mútua entre pods (`peer-authentication.yaml`), zero segredos em texto plano em produção (`external-secret.yaml`, `sealed-secret.yaml`), filesystem read-only, `seccompProfile: RuntimeDefault` e isolamento L3/L4 (`network-policies.yaml`). |
 | **Observabilidade Tridimensional** | **Prometheus** (RED/USE & Recording Rules), **Alertmanager** (Closed-Loop Webhook), **Grafana**, **OpenTelemetry SDK** (OTLP/gRPC), **Jaeger**, **Structlog** | Métricas de SLIs/Error Budget, roteamento automático de alertas críticos de Burn Rate, dashboards visuais, spans distribuídos (FastAPI/Asyncpg/Redis) e logs JSON correlacionados por `trace_id`/`span_id` (`monitoring/`, `app/telemetry.py`). |
 | **Chaos Engineering & Frontend** | **Linux Kernel cgroups v2**, **CFS CPU Scheduler**, **iproute2 `tc netem`**, **JavaScript ES Modules (ESM)**, **HTML5 / CSS3 Flexbox** | Injeção real de OOM, throttling de CPU e latência de rede com Dead Man's Switch de 60s (`app/chaos_real.py`), operados pelo War Room modular sem frameworks pesados (`app/static/js/modules/`). |
@@ -582,6 +589,13 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 <a id="-english-version"></a>
 ## 🇺🇸 English Version
 
+## 🚀 What's New in v5.0.1 (Cold-Eyes SRE Audit, Helm/Mesh Hardening, KEDA 5xx Filter & Redis Circuit Breaker)
+- **🌐 Ingress Service Alignment & Proactive ACME Renewal (`helm/sre-rag/templates/ingress.yaml`, `values-prod.yaml`)**: Aligns `backend.service.name` with `sre-rag-api`, migrates to `spec.ingressClassName: nginx`, sets explicit `metadata.namespace`, and enforces `cert-manager.io/renew-before: "720h"` in production values.
+- **🔒 Workload-Scoped Istio `STRICT` mTLS (`helm/sre-rag/templates/peer-authentication.yaml`)**: Scopes `PeerAuthentication` via `selector.matchLabels` (`app.kubernetes.io/part-of: sre-rag-lab`), preserving strict mTLS across API, PostgreSQL, and Redis while allowing plaintext HTTP-01 ACME challenges to reach ephemeral `cert-manager` solver pods.
+- **📈 KEDA HTTP 5xx Anti-Amplification Filter (`helm/sre-rag/templates/keda-scaledobject.yaml`)**: Adds `status_code!~"5.."` to `sre_rag_http_rps` so fast HTTP 500 bursts never trigger scale-out storms against saturated backing stores.
+- **🔄 Auto-Recovering Redis Circuit Breaker & Bounded Connection Pools (`app/rag/engine.py`, `app/config.py`, `redis-statefulset.yaml`)**: Replaces the permanent `_redis_disabled` latch with a 30s cooldown circuit breaker (`REDIS_COOLDOWN_SECONDS=30`) and bounded per-worker pool (`REDIS_MAX_CONNECTIONS=16`), alongside parameterized `--maxclients`, `--timeout`, and optional secret-backed `--requirepass` on `sts/redis`.
+- **🛡️ Full StatefulSet PSS Restricted & Bounded Ephemeral Storage (`postgresql-statefulset.yaml`, `redis-statefulset.yaml`, `api-deployment.yaml`)**: Enforces `runAsNonRoot: true`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, and `drop: ["ALL"]` on `postgresql` and `redis`, bounds `/tmp` `emptyDir.sizeLimit` (`256Mi`) + `ephemeral-storage`, and aligns operational runbooks in `docs/runbooks/` with ArgoCD `selfHeal`.
+
 ## 🚀 What's New in v5.0 (Closed-Loop GitOps, Alertmanager Auto-Triage, Pluggable LLM Guardrails, ESO/Vault, KEDA & Zero-Trust mTLS)
 - **🔔 Closed-Loop Alertmanager Auto-Triage with Deduplication & HITL (`app/integrations/alertmanager.py`)**: `POST /api/v1/webhooks/alertmanager` secured via constant-time Bearer auth (`hmac.compare_digest`), alert-storm deduplication per `fingerprint` (Redis `SET NX EX` + memory TTL), automatic state cleanup on `resolved` notifications, and asynchronous OODA dispatch enforcing **`auto_mitigate=False`** (strict Human-in-the-Loop invariance).
 - **🧠 Pluggable LLM Reasoning Adapter with Anti-Hallucination Guardrails (`app/agent/llm_provider.py`)**: Native support for local **Ollama** (`llama3.2` / `qwen2.5`), **OpenAI-compatible** endpoints, and offline deterministic synthesis, shielded by `enforce_action_guardrail()` validating proposed actions against `ALLOWED_MITIGATION_ACTIONS` with automatic deterministic fallback on timeouts or malformed JSON.
@@ -635,7 +649,7 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para 
 
 <p align="center">
   <img src="https://img.shields.io/badge/Language-English-green?style=for-the-badge" alt="English Documentation" />
-  <img src="https://img.shields.io/badge/Version-v5.0-blue?style=for-the-badge" alt="Version v5.0" />
+  <img src="https://img.shields.io/badge/Version-v5.0.1-blue?style=for-the-badge" alt="Version v5.0.1" />
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/PostgreSQL_15-pgvector-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL pgvector" />

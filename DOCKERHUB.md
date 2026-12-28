@@ -1,7 +1,7 @@
-# SRE RAG Agent — Enterprise Autonomous SRE Platform & Closed-Loop GitOps Lab (v5.0)
+# SRE RAG Agent — Enterprise Autonomous SRE Platform & Closed-Loop GitOps Lab (v5.0.1)
 
 [![Docker Pulls](https://img.shields.io/docker/pulls/carlosmagnogcs/sre-rag-api)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
-[![Version](https://img.shields.io/badge/version-5.0.0-blue)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
+[![Version](https://img.shields.io/badge/version-5.0.1-blue)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
 [![Image Size](https://img.shields.io/badge/image%20size-387%20MB%20(compressed)%20%2F%20~1.4%20GB-brightgreen)](https://hub.docker.com/r/carlosmagnogcs/sre-rag-api)
 [![Well-Architected](https://img.shields.io/badge/Well--Architected-9.65%2F10-purple)](https://github.com/magnomct/sre_rag_agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -9,6 +9,12 @@
 **SRE RAG Agent v5.0** elevates the autonomous SRE platform to enterprise scale with **Closed-Loop Alertmanager Webhook Auto-Triage** (fingerprint storm deduplication + mandatory HITL gating), a **Pluggable LLM Reasoning Provider** (Ollama / OpenAI-compatible + `ALLOWED_MITIGATION_ACTIONS` anti-hallucination guardrail), **Multi-Worker Distributed SSE & Chaos State** via Redis Pub/Sub, **Declarative ArgoCD GitOps**, **External Secrets Operator (Vault/ESO) & SealedSecrets**, and **KEDA SLI Autoscaling + STRICT mTLS Zero-Trust Mesh**.
 
 ---
+
+## 🚀 What's New in Version 5.0.1 (Helm/Mesh Hardening & Auto-Recovering Redis Circuit Breaker)
+
+- 🌐 **Ingress & ACME HTTP-01 Mesh Compatibility**: Aligns `Ingress` backend to `sre-rag-api` (`spec.ingressClassName: nginx`, `renew-before: 720h`) and scopes Istio `PeerAuthentication` (`STRICT` mTLS) to `app.kubernetes.io/part-of: sre-rag-lab` pods so `cert-manager` HTTP-01 solver pods are never blocked.
+- 📈 **KEDA 5xx Scale-Out Guard & Auto-Recovering Redis Pool**: Filters `status_code!~"5.."` in KEDA's `sre_rag_http_rps` trigger, replaces the permanent Redis disable latch in `RAGEngine` with a 30s cooldown circuit breaker (`REDIS_COOLDOWN_SECONDS=30`, `REDIS_MAX_CONNECTIONS=16`), and parameterizes `--maxclients`/`--timeout` on `sts/redis`.
+- 🛡️ **Full StatefulSet PSS Restricted & Bounded `/tmp`**: Enforces `runAsNonRoot`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false`, and `drop: ["ALL"]` across `postgresql` and `redis` StatefulSets plus `emptyDir.sizeLimit: "256Mi"` and `ephemeral-storage` on `sre-rag-api` (Helm Chart `v0.5.1`).
 
 ## 🚀 What's New in Version 5.0
 

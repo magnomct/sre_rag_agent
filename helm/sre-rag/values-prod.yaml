@@ -7,16 +7,20 @@ global:
 
 api:
   replicaCount: 3
+  tmpSizeLimit: "256Mi"
   image:
-    pullPolicy: Always
+    tag: "5.0"
+    pullPolicy: IfNotPresent
   
   resources:
     requests:
       cpu: "250m"
       memory: "512Mi"
+      ephemeral-storage: "128Mi"
     limits:
       cpu: "1000m"
       memory: "1Gi"
+      ephemeral-storage: "512Mi"
   
   autoscaling:
     enabled: true
@@ -32,6 +36,12 @@ api:
     ENABLE_DOCS: "false"
     LOG_LEVEL: "WARNING"
 
+ingress:
+  className: nginx
+  host: api.sre-rag.example.com
+  annotations:
+    cert-manager.io/renew-before: "720h"
+
 postgresql:
   resources:
     requests:
@@ -45,6 +55,11 @@ postgresql:
     size: 20Gi
 
 redis:
+  maxmemory: "200mb"
+  maxclients: 1000
+  idleTimeoutSeconds: 300
+  auth:
+    enabled: true
   resources:
     requests:
       cpu: "100m"

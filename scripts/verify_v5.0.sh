@@ -31,7 +31,7 @@ check_step() {
 }
 
 echo -e "${BLUE}====================================================${NC}"
-echo -e "${BLUE}  SRE RAG Agent — Validação de Aceite v5.0.0        ${NC}"
+echo -e "${BLUE}  SRE RAG Agent — Validação de Aceite v5.0.1        ${NC}"
 echo -e "${BLUE}====================================================${NC}"
 
 check_step "1. Distributed SSE & Chaos Redis Pub/Sub (app/events.py, app/chaos_real.py)" \
@@ -55,8 +55,8 @@ check_step "6. KEDA SLI Autoscaling (HPA Mutual Exclusion) & STRICT mTLS" \
 check_step "7. Pre-Commit Supply Chain Hooks (.pre-commit-config.yaml)" \
   "[ -f .pre-commit-config.yaml ] && grep -q 'gitleaks' .pre-commit-config.yaml"
 
-check_step "8. Versão 5.0 em config.py e Helm Chart.yaml (v0.5.0)" \
-  "grep -q 'app_version: str = Field(default=\"5.0\"' app/config.py && grep -q 'appVersion: \"5.0\"' helm/sre-rag/Chart.yaml && grep -q 'version: 0.5.0' helm/sre-rag/Chart.yaml"
+check_step "8. Versão 5.0.1 em config.py e Helm Chart.yaml (v0.5.1)" \
+  "grep -q 'app_version: str = Field(default=\"5.0.1\"' app/config.py && grep -q 'appVersion: \"5.0.1\"' helm/sre-rag/Chart.yaml && grep -q 'version: 0.5.1' helm/sre-rag/Chart.yaml"
 
 check_step "9. Helm Lint & Validação Sintática JS ESM (node -c)" \
   "helm lint helm/sre-rag/ && node -c app/static/js/dashboard.js && node -c app/static/js/app.js && node -c app/static/js/modules/sse.js && node -c app/static/js/modules/api.js && node -c app/static/js/modules/agent.js && node -c app/static/js/modules/terminal.js"

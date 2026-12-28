@@ -118,4 +118,5 @@ spec:
               mountPath: /tmp
       volumes:
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: {{ .Values.api.tmpSizeLimit | default "256Mi" | quote }}

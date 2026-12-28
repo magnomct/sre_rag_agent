@@ -16,7 +16,8 @@ A API não consegue ler nem escrever no cache Redis, gerando erros `redis.except
 
 ### 1. Inspecionar conexões ativas no Redis
 ```bash
-kubectl exec -n sre-rag sts/redis-0 -- redis-cli info clients
+kubectl exec -n sre-rag pod/redis-0 -- redis-cli info clients
+kubectl exec -n sre-rag pod/redis-0 -- redis-cli info stats | grep rejected_connections
 ```
 Observe os campos:
 - `connected_clients`: Número de clientes conectados.
@@ -37,17 +38,18 @@ Verifique se houve vazamento de conexões (connection leaks) em workers assíncr
 
 ## Mitigação
 
-### 1. Aumento emergencial de `maxclients`
-Se o nó possui recursos de memória disponíveis, eleve o limite dinamicamente no Redis sem reinício:
+### 1. Aumento emergencial de `maxclients` e reciclagem de conexões ociosas
+Se o container `sts/redis` possui folga de memória abaixo do `limits.memory`, ajuste dinamicamente sem reinício (persistindo em seguida em `helm/sre-rag/values-prod.yaml` para o ArgoCD `selfHeal` não reverter):
 ```bash
-kubectl exec -n sre-rag sts/redis-0 -- redis-cli config set maxclients 2000
+kubectl exec -n sre-rag pod/redis-0 -- redis-cli config set timeout 300
+kubectl exec -n sre-rag pod/redis-0 -- redis-cli config set maxclients 2000
 ```
 
-### 2. Ajustar Connection Pooling na Aplicação
-Revise a configuração do pool de conexões no deployment da API (`app-configmap.yaml` ou variáveis de ambiente):
+### 2. Ajustar Connection Pooling e Cooldown na Aplicação (`v5.0.1`)
+Revise os limites por worker do connection pool no `sre-rag-api-config` (`app/config.py` suporta `REDIS_MAX_CONNECTIONS` e circuit breaker automático `REDIS_COOLDOWN_SECONDS`):
 ```yaml
-REDIS_MAX_CONNECTIONS: "50"
-REDIS_TIMEOUT: "3"
+REDIS_MAX_CONNECTIONS: "16"
+REDIS_COOLDOWN_SECONDS: "30"
 ```
 Reaplique a configuração e realize um rollout ordenado:
 ```bash
@@ -60,7 +62,7 @@ kubectl rollout restart deployment/sre-rag-api -n sre-rag
 
 1. Confirme que o número de conexões retornou a um patamar saudável (< 70% do limite):
 ```bash
-kubectl exec -n sre-rag sts/redis-0 -- redis-cli info clients | grep connected_clients
+kubectl exec -n sre-rag pod/redis-0 -- redis-cli info clients | grep connected_clients
 ```
 2. Valide que a taxa de acerto de cache (cache hit rate) voltou a subir:
 ```bash

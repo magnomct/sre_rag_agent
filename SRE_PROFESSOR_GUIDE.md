@@ -560,7 +560,11 @@ A versão 5.0 eleva o laboratório ao padrão de arquitetura corporativa multi-r
 - **ArgoCD GitOps (`gitops/argocd/`):** Manifesto declarativo `Application` (`selfHeal`, `prune`) e `argocd-notifications-cm` com assinatura HMAC-SHA256.
 - **Zero Segredos em Texto Plano:** Templates Helm `ExternalSecret` (ESO / HashiCorp Vault / AWS Secrets Manager) e Bitnami `SealedSecret`, mantendo `values-prod.yaml` limpo.
 - **KEDA SLI Autoscaling & Zero-Trust Mesh:** `ScaledObject` escalando pods por PromQL (RPS > 50 e P95 > 0.5s) com **exclusão mútua automática do HPA nativo** (`api-hpa.yaml`) para evitar *controller thrashing*, somado a Istio `PeerAuthentication` (`mtls.mode: STRICT`).
-- **Contrato OpenAPI & Auditoria `SEC-008`:** Testes de contrato/fuzzing (`tests/test_openapi_contract.py`), hooks `.pre-commit-config.yaml`, **82/82 testes `pytest`**, **12/12 PASS no `scripts/test_agent.py`** (`SEC-001`..`SEC-008`) e **12/12 PASS no `scripts/verify_v5.0.sh`**.
+- **Contrato OpenAPI & Auditoria `SEC-008`:** Testes de contrato/fuzzing (`tests/test_openapi_contract.py`), hooks `.pre-commit-config.yaml`, **84/84 testes `pytest`**, **12/12 PASS no `scripts/test_agent.py`** (`SEC-001`..`SEC-008`) e **12/12 PASS no `scripts/verify_v5.0.sh`**.
+
+### 14.5 Auditoria Fria (Cold-Eyes SRE Review) & Hardening de Produção (v5.0.1)
+- **Lição Arquitetural de Sistemas Distribuídos:** Controles isoladamente corretos podem colidir entre camadas — um `PeerAuthentication` `STRICT` aplicado ao namespace inteiro bloqueia pods efêmeros `cm-acme-http-solver-*` do `cert-manager`, e um autoscaler KEDA baseado em RPS bruto escala pods durante falhas rápidas HTTP 500 contra bancos/caches saturados.
+- **Correções Estruturais na v5.0.1 (Helm Chart `v0.5.1`):** `PeerAuthentication` escopado por `selector` (`app.kubernetes.io/part-of: sre-rag-lab`), `Ingress` alinhado ao Service `sre-rag-api` (`spec.ingressClassName: nginx` + `renew-before: 720h`), filtro `status_code!~"5.."` no KEDA `sre_rag_http_rps`, circuit breaker com auto-recuperação de 30s no Redis (`RAGEngine`), perfil **PSS Restricted** estendido aos StatefulSets `postgresql` e `redis`, e limite `emptyDir.sizeLimit: "256Mi"` + `ephemeral-storage` na API.
 
 ---
 
@@ -568,6 +572,6 @@ A versão 5.0 eleva o laboratório ao padrão de arquitetura corporativa multi-r
 
 Parabéns pelo empenho nos estudos! A Engenharia de Confiabilidade de Sites é uma das áreas mais nobres e desafiadoras da computação moderna. Dominar métricas de MTTD/MTTR, automação resiliente com salvaguardas HITL, observabilidade tridimensional e engenharia do caos controlada colocará você entre os profissionais mais bem preparados do mercado.
 
-A jornada até a **v5.0.0** demonstra que **qualidade de software, segurança DevSecOps e IA confiável não são tarefas separadas** — elas são construídas incrementalmente, com guardrails determinísticos, critérios objetivos de aceite e validação automatizada ponta a ponta antes de cada release.
+A jornada até a **v5.0.1** demonstra que **qualidade de software, segurança DevSecOps e IA confiável não são tarefas separadas** — elas são construídas incrementalmente, com guardrails determinísticos, critérios objetivos de aceite e validação automatizada ponta a ponta antes de cada release.
 
 Consulte este guia sempre que tiver dúvidas sobre a arquitetura. Bons estudos e boas simulações! 🚀

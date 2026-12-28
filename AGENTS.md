@@ -63,3 +63,9 @@
 - **Guardrail Anti-Alucinação de LLM (`app/agent/llm_provider.py`)**: Qualquer síntese via provedor externo (`ollama` / `openai_compat`) deve passar por `enforce_action_guardrail()` validando ações contra `ALLOWED_MITIGATION_ACTIONS` e possuir fallback determinístico imediato em caso de timeout ou erro de schema.
 - **SSE & Chaos Multi-Worker (`app/events.py`, `app/chaos_real.py`)**: Manter fan-out via Redis Pub/Sub (`sre:events:stream`) e estado distribuído (`sre:chaos:active`) com fallback gracioso em memória local quando o Redis estiver indisponível.
 - **Higiene GitOps, ESO & KEDA (`helm/sre-rag/`)**: Zero segredos em texto plano em `values-prod.yaml` (usar `ExternalSecret` ou `SealedSecret`), manter exclusão mútua entre `keda.enabled` e `api.autoscaling.enabled` em `api-hpa.yaml`, e validar sempre com `SEC-008` (`scripts/test_agent.py`, 12/12 PASS).
+
+## 12. Invariantes de Hardening & Interação entre Camadas (v5.0.1)
+- **KEDA Anti-Amplificação 5xx (`keda-scaledobject.yaml`)**: Queries de RPS para autoscaling devem filtrar `status_code!~"5.."` para nunca escalar pods com base em falhas rápidas HTTP 500.
+- **Istio mTLS Seletivo (`peer-authentication.yaml`)**: Manter `selector.matchLabels` (`app.kubernetes.io/part-of: sre-rag-lab`) no `PeerAuthentication` `STRICT` para não bloquear pods solver HTTP-01 do `cert-manager`.
+- **PSS Restricted Integral & Cotas Efêmeras**: Manter `runAsNonRoot: true`, `seccompProfile: RuntimeDefault`, `allowPrivilegeEscalation: false` e `drop: ["ALL"]` tanto em `sre-rag-api` quanto nos StatefulSets `postgresql` e `redis`, além de `emptyDir.sizeLimit` em `/tmp` e `ephemeral-storage`.
+- **Redis Circuit Breaker (`app/rag/engine.py`)**: Nunca desativar o cache Redis permanentemente após falha transiente; manter circuit breaker com cooldown (`REDIS_COOLDOWN_SECONDS`) e pool limitado (`REDIS_MAX_CONNECTIONS`).

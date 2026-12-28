@@ -20,24 +20,67 @@ spec:
         {{- include "sre-rag.redis.selectorLabels" . | nindent 8 }}
     spec:
       securityContext:
+        runAsNonRoot: true
         runAsUser: 999
         fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      {{- $appSecretName := "sre-rag-app-secrets" }}
+      {{- if .Values.externalSecrets.enabled }}
+      {{- $appSecretName = (.Values.externalSecrets.targetSecretName | default "sre-rag-app-secrets") }}
+      {{- else if .Values.sealedSecrets.enabled }}
+      {{- $appSecretName = (.Values.sealedSecrets.targetSecretName | default "sre-rag-app-secrets") }}
+      {{- end }}
       containers:
         - name: redis
           image: "{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
+          {{- if and .Values.redis.auth .Values.redis.auth.enabled }}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appSecretName }}
+                  key: redis-password
+                  optional: true
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $appSecretName }}
+                  key: redis-password
+                  optional: true
+          command:
+            - sh
+            - -c
+            - |
+              if [ -n "${REDIS_PASSWORD:-}" ]; then
+                exec redis-server --appendonly yes --maxmemory {{ .Values.redis.maxmemory | default "200mb" | quote }} --maxmemory-policy allkeys-lru --maxclients {{ .Values.redis.maxclients | default 1000 | quote }} --timeout {{ .Values.redis.idleTimeoutSeconds | default 300 | quote }} --requirepass "$REDIS_PASSWORD"
+              else
+                exec redis-server --appendonly yes --maxmemory {{ .Values.redis.maxmemory | default "200mb" | quote }} --maxmemory-policy allkeys-lru --maxclients {{ .Values.redis.maxclients | default 1000 | quote }} --timeout {{ .Values.redis.idleTimeoutSeconds | default 300 | quote }}
+              fi
+          {{- else }}
           command:
             - redis-server
             - --appendonly
             - "yes"
             - --maxmemory
-            - "200mb"
+            - {{ .Values.redis.maxmemory | default "200mb" | quote }}
             - --maxmemory-policy
             - allkeys-lru
+            - --maxclients
+            - {{ .Values.redis.maxclients | default 1000 | quote }}
+            - --timeout
+            - {{ .Values.redis.idleTimeoutSeconds | default 300 | quote }}
+          {{- end }}
           ports:
             - name: tcp-redis
               containerPort: 6379
           resources:
             {{- toYaml .Values.redis.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           livenessProbe:
             exec:
               command:

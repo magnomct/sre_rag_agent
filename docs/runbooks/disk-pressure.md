@@ -52,9 +52,9 @@ find /var/log/pods/ -name "*.log" -size +100M -exec truncate -s 0 {} \;
 ```
 
 ### 3. Drenar pods se necessária manutenção profunda
-Se o nó precisar ser reciclado ou reformatado:
+Verifique antes se os StatefulSets singleton (`postgresql-0` / `redis-0`, sem PDB e com PVC `ReadWriteOnce`) estão alocados no nó (`kubectl get pods -n sre-rag -o wide`) e execute o `drain` **sem `--force`** (com `--delete-emptydir-data` para liberar o volume `/tmp` da API):
 ```bash
-kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data --force
+kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
 ```
 
 ### 4. Reabilitar o nó (Uncordon)

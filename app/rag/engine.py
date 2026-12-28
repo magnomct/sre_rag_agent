@@ -34,8 +34,20 @@ class RAGEngine:
 
     def __init__(self):
         self._redis_client = None
-        self._redis_disabled = False
+        self._redis_retry_after: float = 0.0
         self._cache_ttl = 3600  # 1 hour
+
+    @property
+    def _redis_disabled(self) -> bool:
+        """True while the Redis circuit breaker is in its open cooldown window."""
+        return time.monotonic() < self._redis_retry_after
+
+    @_redis_disabled.setter
+    def _redis_disabled(self, disabled: bool) -> None:
+        if disabled:
+            self._redis_retry_after = time.monotonic() + float(settings.redis_cooldown_seconds)
+        else:
+            self._redis_retry_after = 0.0
 
     @property
     def redis_client(self):
@@ -46,7 +58,9 @@ class RAGEngine:
                 db=settings.redis_db,
                 password=settings.redis_password or None,
                 decode_responses=True,
+                socket_connect_timeout=2,
                 socket_timeout=3,
+                max_connections=settings.redis_max_connections,
             )
         return self._redis_client
 
@@ -55,12 +69,13 @@ class RAGEngine:
         return f"rag:query:{hashlib.sha256(query.encode()).hexdigest()[:16]}"
 
     def _get_cached_result(self, query: str) -> dict | None:
-        """Try to get a cached result for a query."""
+        """Try to get a cached result for a query (with cooldown auto-recovery)."""
         if self._redis_disabled:
             return None
         try:
             key = self._cache_key(query)
             cached = self.redis_client.get(key)
+            self._redis_retry_after = 0.0
             if cached:
                 CACHE_HITS_TOTAL.inc()
                 logger.debug("cache_hit", query=query[:50])
@@ -69,7 +84,11 @@ class RAGEngine:
             return None
         except Exception as e:
             self._redis_disabled = True
-            logger.debug("redis_offline_disabled_caching", reason=str(e))
+            logger.debug(
+                "redis_offline_circuit_open",
+                cooldown_seconds=settings.redis_cooldown_seconds,
+                reason=str(e),
+            )
             CACHE_MISSES_TOTAL.inc()
             return None
 
@@ -80,7 +99,9 @@ class RAGEngine:
         try:
             key = self._cache_key(query)
             self.redis_client.setex(key, self._cache_ttl, json.dumps(result))
+            self._redis_retry_after = 0.0
         except Exception as e:
+            self._redis_disabled = True
             logger.debug("cache_write_skipped", reason=str(e))
 
     def _retrieve_documents(self, query_embedding: list[float], question: str = "") -> list[dict]:

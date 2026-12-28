@@ -24,8 +24,10 @@ sum(rate(http_requests_total{status_code=~"5.."}[5m])) / sum(rate(http_requests_
 # Error rate por endpoint
 sum(rate(http_requests_total{status_code=~"5.."}[5m])) by (endpoint) / sum(rate(http_requests_total[5m])) by (endpoint) * 100
 
-# Burn rate atual
+# Burn rate multi-window (1h e 6h) e status de Chaos
 slo:availability:burn_rate1h
+slo:availability:burn_rate6h
+sre_rag_chaos_active
 ```
 
 ### 2. Verificar status dos pods
@@ -44,14 +46,17 @@ kubectl logs -n sre-rag -l app.kubernetes.io/name=sre-rag-api --tail=200 --since
 ### 3. Verificar dependências
 
 ```bash
-# Health check completo
+# Health check completo, Error Budget e fila HITL/ArgoCD (v5.0.1)
 curl -s http://localhost:8080/api/v1/health/dependencies | jq
+curl -s http://localhost:8080/api/v1/slo/error-budget | jq
+curl -s "http://localhost:8080/api/v1/argocd/deployments?namespace=sre-rag&app_name=sre-rag-api&window_minutes=60" | jq
+curl -s "http://localhost:8080/api/v1/agent/remediations?status=pending_approval" | jq
 
 # PostgreSQL
-kubectl exec -n sre-rag sts/postgresql-0 -- pg_isready
+kubectl exec -n sre-rag pod/postgresql-0 -- pg_isready
 
 # Redis
-kubectl exec -n sre-rag sts/redis-0 -- redis-cli ping
+kubectl exec -n sre-rag pod/redis-0 -- redis-cli ping
 ```
 
 ### 4. Verificar deploy recente
@@ -66,13 +71,17 @@ kubectl rollout history deployment/sre-rag-api -n sre-rag
 
 ## Mitigação
 
-### Se causado por deploy recente
+### Se causado por deploy recente (GitOps ArgoCD vs. Helm standalone)
 
 ```bash
-# Rollback imediato
+# Em clusters geridos pelo ArgoCD (syncPolicy.automated.selfHeal: true), reverter de forma declarativa no Git
+# (evita pod thrashing onde o ArgoCD desfaz um helm rollback imperativo):
+git revert <bad_commit_sha> && git push origin main
+
+# Em clusters Helm standalone (ou após suspender selfHeal na Application sre-rag-agent):
 helm rollback sre-rag -n sre-rag
 
-# Verificar
+# Verificar estabilização do rollout
 kubectl rollout status deployment/sre-rag-api -n sre-rag
 ```
 

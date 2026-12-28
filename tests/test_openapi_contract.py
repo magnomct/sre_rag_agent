@@ -18,7 +18,7 @@ def test_openapi_schema_exposes_all_v5_enterprise_routes():
     assert resp.status_code == 200
     schema = resp.json()
     assert schema["openapi"].startswith("3.")
-    assert schema["info"]["version"] == "5.0"
+    assert schema["info"]["version"] == "5.0.1"
 
     paths = schema["paths"]
     for required_path in (

@@ -19,13 +19,17 @@ api:
     port: 80
     targetPort: 8080
   
+  tmpSizeLimit: "256Mi"
+
   resources:
     requests:
       cpu: "100m"
       memory: "512Mi"
+      ephemeral-storage: "128Mi"
     limits:
       cpu: "500m"
       memory: "1024Mi"
+      ephemeral-storage: "512Mi"
   
   autoscaling:
     enabled: true
@@ -74,6 +78,7 @@ api:
 # -- Ingress Settings
 ingress:
   enabled: true
+  className: nginx
   host: api.srelab.local
   tls: true
   certManagerIssuer: "letsencrypt-prod"
@@ -115,6 +120,11 @@ redis:
   image:
     repository: redis
     tag: "7.4-alpine"
+  maxmemory: "200mb"
+  maxclients: 1000
+  idleTimeoutSeconds: 300
+  auth:
+    enabled: false
   
   resources:
     requests:

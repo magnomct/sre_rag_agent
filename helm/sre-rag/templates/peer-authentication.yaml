@@ -7,6 +7,9 @@ metadata:
   labels:
     {{- include "sre-rag.labels" . | nindent 4 }}
 spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: sre-rag-lab
   mtls:
     mode: STRICT
 {{- end }}

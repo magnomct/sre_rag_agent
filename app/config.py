@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = Field(default="sre-rag-api", description="Application name")
-    app_version: str = Field(default="5.0", description="Application version")
+    app_version: str = Field(default="5.0.1", description="Application version")
     debug: bool = Field(default=False, description="Debug mode")
     environment: str = Field(
         default="development",
@@ -57,6 +57,16 @@ class Settings(BaseSettings):
     redis_port: int = Field(default=6379, description="Redis port")
     redis_db: int = Field(default=0, description="Redis database number")
     redis_password: str = Field(default="", description="Redis password")
+    redis_max_connections: int = Field(
+        default=16,
+        ge=1,
+        description="Maximum connections per worker in the Redis client connection pool",
+    )
+    redis_cooldown_seconds: int = Field(
+        default=30,
+        ge=1,
+        description="Circuit-breaker cooldown in seconds before retrying Redis after a connection failure",
+    )
 
     # RAG
     embedding_model: str = Field(

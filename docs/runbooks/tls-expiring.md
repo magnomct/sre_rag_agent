@@ -17,8 +17,10 @@ Se o certificado expirar, clientes HTTPS (browsers, apps móveis, chamadas mTLS)
 
 ### 1. Inspecionar recurso Certificate e Issuer
 ```bash
-kubectl get certificate -n sre-rag
-kubectl describe certificate sre-rag-tls -n sre-rag
+kubectl get ingress sre-rag-sre-rag-ingress -n sre-rag
+kubectl get certificate,order,challenge -n sre-rag
+kubectl describe certificate sre-rag-sre-rag-tls -n sre-rag
+kubectl get peerauthentication -n sre-rag
 ```
 Verifique as condições: `Ready: False`, mensagens de erro em `Challenges` ou `Orders`.
 
@@ -35,10 +37,10 @@ Procure por: erros de autenticação ACME HTTP-01/DNS-01, rate-limiting do Let's
 
 ## Mitigação
 
-### 1. Forçar renovação imediata do cert-manager
-Acione a renovação manual sem interromper o serviço:
+### 1. Forçar renovação segura do cert-manager
+Após corrigir bloqueios de rota HTTP-01 (garantindo que `PeerAuthentication` Istio `STRICT` possua `selector` restrito aos pods `app.kubernetes.io/part-of: sre-rag-lab`), acione a renovação sem derrubar o Secret ativo (persistindo `cert-manager.io/renew-before: "720h"` via annotation no GitOps):
 ```bash
-kubectl annotate certificate sre-rag-tls cert-manager.io/renew="true" --overwrite -n sre-rag
+cmctl renew sre-rag-sre-rag-tls -n sre-rag
 ```
 
 ### 2. Verificar status do ClusterIssuer
@@ -54,7 +56,7 @@ Se houver falha de rota HTTP-01 no Ingress, verifique se a regra `/.well-known/a
 
 1. Confirme que o certificado foi emitido com sucesso:
 ```bash
-kubectl get certificate sre-rag-tls -n sre-rag -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+kubectl get certificate sre-rag-sre-rag-tls -n sre-rag -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
 ```
 2. Valide que a nova data de validade é superior a 30 dias:
 ```bash
